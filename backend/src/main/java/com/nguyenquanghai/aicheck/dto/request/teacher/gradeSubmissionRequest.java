@@ -7,7 +7,7 @@ import java.util.UUID;
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
-public class gradeSubmissionRequest {
+public class GradeSubmissionRequest {
 
     private UUID historyId;
     private BigDecimal score;

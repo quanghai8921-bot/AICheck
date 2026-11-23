@@ -262,6 +262,36 @@ paths:
   # =========================================================================
   # 6. QUẢN LÝ KỲ THI DÀNH CHO GIÁO VIÊN (TEACHER EXAM MANAGEMENT)
   # =========================================================================
+  /api/v1/teacher/create-exam:
+    post:
+      tags:
+        - Teacher - Exam
+      summary: Tạo mới bài kiểm tra
+      description: Giảng viên khởi tạo bài kiểm tra tự luận mới từ câu hỏi trong ngân hàng câu hỏi.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateExamRequest'
+      responses:
+        '200':
+          description: Khởi tạo bài kiểm tra thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListExamCreatedResponse'
+        '400':
+          description: Dữ liệu nhập vào không hợp lệ hoặc thiếu thông tin
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Giảng viên)
+        '404':
+          description: Không tìm thấy Môn học, Câu hỏi hoặc Giảng viên
+
   /api/v1/teacher/exams:
     get:
       tags:
@@ -291,33 +321,6 @@ paths:
           description: Chưa đăng nhập hoặc Token hết hạn
         '403':
           description: Không có quyền truy cập (Chỉ dành cho Giảng viên)
-
-    post:
-      tags:
-        - Teacher - Exam
-      summary: Tạo mới bài kiểm tra
-      description: Giảng viên khởi tạo bài kiểm tra tự luận mới (chọn câu hỏi từ ngân hàng đề hoặc tự soạn thảo đề thi mới).
-      security:
-        - BearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateExamRequest'
-      responses:
-        '201':
-          description: Khởi tạo bài kiểm tra thành công
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CreateExamResponse'
-        '400':
-          description: Dữ liệu nhập vào không hợp lệ hoặc thiếu thông tin
-        '401':
-          description: Chưa đăng nhập hoặc Token hết hạn
-        '403':
-          description: Không có quyền tạo kỳ thi
 
   /api/v1/teacher/exams/{examId}:
     get:
@@ -419,6 +422,58 @@ paths:
           description: Không có quyền chấm bài thi này
         '404':
           description: Không tìm thấy bài thi cần chấm
+
+  # =========================================================================
+  # 7. NGÂN HÀNG CÂU HỎI DÀNH CHO GIÁO VIÊN (TEACHER BANK QUESTION)
+  # =========================================================================
+  /api/v1/teacher/bank-question:
+    get:
+      tags:
+        - Teacher - Bank Question
+      summary: Lấy danh sách câu hỏi trong ngân hàng câu hỏi theo môn học
+      description: Giảng viên lấy toàn bộ danh sách các câu hỏi tự luận có trong ngân hàng câu hỏi của môn học mà giảng viên đang đăng nhập phụ trách (xác định từ JWT, không cần truyền tham số).
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Lấy danh sách câu hỏi trong ngân hàng thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ListBankQuestionResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Giảng viên)
+        '404':
+          description: Không tìm thấy môn học
+
+  # =========================================================================
+  # 8. HỒ SƠ GIẢNG VIÊN (TEACHER PROFILE)
+  # =========================================================================
+  /api/v1/teacher/profile-teacher:
+    get:
+      tags:
+        - Teacher - Profile
+      summary: Lấy thông tin hồ sơ và môn học phụ trách của giảng viên
+      description: Lấy thông tin giảng viên đang đăng nhập (bao gồm ID giảng viên, ID môn học và mã môn học phụ trách). ID giảng viên được trích xuất tự động từ Access Token.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Lấy thông tin hồ sơ giảng viên thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeacherProfileResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Giảng viên)
+        '404':
+          description: Không tìm thấy giảng viên
 
 components:
   # ==========================================
@@ -688,30 +743,16 @@ components:
       type: object
       required:
         - title
-        - subjectId
-        - type
-        - passcode
         - startAt
         - endAt
-        - questionSource
+        - type
+        - questionId
+        - subjectId
       properties:
         title:
           type: string
           example: "Kiểm tra giữa kỳ - Lớp CS201"
           description: Tiêu đề bài kiểm tra
-        subjectId:
-          type: string
-          format: uuid
-          example: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-          description: ID môn học
-        type:
-          type: string
-          example: "Tự luận viết học thuật"
-          description: Hình thức thi
-        passcode:
-          type: string
-          example: "ENG882"
-          description: Mã passcode vào phòng thi (6 ký tự)
         startAt:
           type: string
           format: date-time
@@ -722,46 +763,78 @@ components:
           format: date-time
           example: "2024-10-18T10:30:00"
           description: Thời gian kết thúc ca thi
-        questionSource:
+        type:
           type: string
-          enum: [bank, custom]
-          example: "bank"
-          description: Nguồn đề thi (chọn từ ngân hàng hoặc tự viết)
+          example: "EXAM"
+          description: Hình thức thi (QUIZ, EXAM, HOMEWORK)
         questionId:
           type: string
           format: uuid
           example: "d3b07384-d113-4f44-96f7-bca888d3a111"
-          description: ID câu hỏi ngân hàng (nếu questionSource là 'bank')
-        customQuestionContent:
+          description: ID câu hỏi trong ngân hàng câu hỏi (UUID)
+        subjectId:
           type: string
-          example: "Phân tích cấu trúc dữ liệu đồ thị..."
-          description: Nội dung đề bài tự soạn (nếu questionSource là 'custom')
-        saveToBank:
-          type: boolean
-          example: true
-          description: Có lưu câu hỏi tự viết vào ngân hàng đề không
+          example: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          description: ID môn học
 
     # 14. Phản hồi tạo bài kiểm tra thành công
-    CreateExamResponse:
+    ListExamCreatedResponse:
       type: object
       properties:
         examId:
           type: string
           format: uuid
           example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+          description: ID của bài kiểm tra vừa tạo
         title:
           type: string
           example: "Kiểm tra giữa kỳ - Lớp CS201"
-        passcode:
+          description: Tiêu đề bài kiểm tra
+        startAt:
           type: string
-          example: "ENG882"
-        message:
+          format: date-time
+          example: "2024-10-18T09:00:00"
+          description: Thời gian bắt đầu mở ca thi
+        endAt:
           type: string
-          example: "Khởi tạo bài kiểm tra thành công"
+          format: date-time
+          example: "2024-10-18T10:30:00"
+          description: Thời gian kết thúc ca thi
+        createdBy:
+          type: string
+          format: uuid
+          example: "4fa85f64-5717-4562-b3fc-2c963f66afa6"
+          description: ID giáo viên tạo bài thi
         createdAt:
           type: string
           format: date-time
           example: "2024-10-15T08:30:00"
+          description: Thời điểm tạo bài thi
+        type:
+          type: string
+          example: "EXAM"
+          description: Hình thức thi (QUIZ, EXAM, HOMEWORK)
+        status:
+          type: string
+          example: "PREPARE"
+          description: Trạng thái kỳ thi (PREPARE, OPEN, CLOSED)
+        passcode:
+          type: string
+          example: "ENG882"
+          description: Mã passcode vào phòng thi
+        questionId:
+          type: string
+          format: uuid
+          example: "d3b07384-d113-4f44-96f7-bca888d3a111"
+          description: ID câu hỏi được chọn từ ngân hàng
+        subjectId:
+          type: string
+          example: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          description: ID môn học
+        message:
+          type: string
+          example: "Create exam successfully"
+          description: Thông báo kết quả
 
     # 15. Bài kiểm tra trong danh sách lịch sử của Giáo viên
     TeacherExamItemResponse:
@@ -1075,4 +1148,55 @@ components:
         message:
           type: string
           example: "Chấm điểm bài kiểm tra thành công."
+
+    # 22. Danh sách câu hỏi trong ngân hàng câu hỏi theo môn học
+    ListBankQuestionResponse:
+      type: object
+      properties:
+        questionId:
+          type: string
+          format: uuid
+          example: "d3b07384-d113-4f44-96f7-bca888d3a111"
+          description: ID của câu hỏi trong ngân hàng đề
+        content:
+          type: string
+          example: "Hãy phân tích thuật toán sắp xếp nhanh (QuickSort) và đánh giá độ phức tạp thuật toán."
+          description: Nội dung chi tiết của câu hỏi
+        subjectId:
+          type: string
+          format: uuid
+          example: "123e4567-e89b-12d3-a456-426614174000"
+          description: ID của môn học
+
+    # 23. Thông tin hồ sơ giảng viên
+    TeacherProfileResponse:
+      type: object
+      properties:
+        teacherId:
+          type: string
+          format: uuid
+          example: "4fa85f64-5717-4562-b3fc-2c963f66afa6"
+          description: ID của giảng viên
+        teacherCode:
+          type: string
+          example: "GV001"
+          description: Mã định danh của giảng viên
+        fullName:
+          type: string
+          example: "TS. Nguyễn Văn A"
+          description: Họ và tên của giảng viên
+        email:
+          type: string
+          format: email
+          example: "nguyenvana@school.edu.vn"
+          description: Địa chỉ email của giảng viên
+        subjectId:
+          type: string
+          format: uuid
+          example: "123e4567-e89b-12d3-a456-426614174000"
+          description: ID môn học giảng viên phụ trách
+        subjectCode:
+          type: string
+          example: "CS201"
+          description: Mã môn học
 

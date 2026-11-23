@@ -12,7 +12,6 @@ import com.nguyenquanghai.aicheck.dto.response.teacher.ListExamCreatedResponse;
 import com.nguyenquanghai.aicheck.entity.QBankQuestion;
 import com.nguyenquanghai.aicheck.entity.QExam;
 import com.nguyenquanghai.aicheck.entity.QSubject;
-import com.querydsl.core.Tuple;
 import com.querydsl.core.types.Projections;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 
@@ -42,8 +41,12 @@ public class ExamRepositoryImpl implements ExamRepositoryCustom {
                                                 exam.createdAt,
                                                 exam.status,
                                                 exam.type,
-                                                exam.passcode))
+                                                exam.passcode,
+                                                bankQuestion.questionId,
+                                                subject.subjectId))
                                 .from(exam)
+                                .innerJoin(exam.bankQuestion, bankQuestion)
+                                .innerJoin(exam.subject, subject)
                                 .where(
                                                 exam.examId.eq(examId))
                                 .fetch();

@@ -16,6 +16,28 @@ interface HeaderProps {
     onlyTitle?: boolean;
 }
 
+// Helper giải mã JWT Token có hỗ trợ Unicode UTF-8 (Tiếng Việt)
+const decodeJwtPayload = (token: string) => {
+    try {
+        const base64Url = token.split('.')[1];
+        if (!base64Url) return null;
+        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+        const binaryStr = atob(base64);
+        const bytes = Uint8Array.from(binaryStr, (c) => c.charCodeAt(0));
+        return JSON.parse(new TextDecoder('utf-8').decode(bytes));
+    } catch (e) {
+        console.error('Lỗi giải mã token UTF-8:', e);
+        return null;
+    }
+};
+
+const getInitials = (fullName: string) => {
+    if (!fullName) return 'TS';
+    const words = fullName.trim().split(/\s+/);
+    if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+    return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+};
+
 export default function Header({
     isLoggedIn = false,
     user = {
@@ -41,7 +63,17 @@ export default function Header({
             const code = sessionStorage.getItem('studentCode');
             if (token) {
                 setHasLoggedIn(true);
-                if (code) {
+                const payload = decodeJwtPayload(token);
+                if (payload) {
+                    const name = payload.name || (code ? `Thí sinh ${code}` : 'Thí sinh');
+                    const studentId = code || payload.preferred_username || '---';
+                    setDisplayUser({
+                        name,
+                        studentId,
+                        department: payload.department || 'Khảo Thí Trực Tuyến',
+                        shortName: getInitials(name),
+                    });
+                } else if (code) {
                     setDisplayUser({
                         name: `Thí sinh ${code}`,
                         studentId: code,

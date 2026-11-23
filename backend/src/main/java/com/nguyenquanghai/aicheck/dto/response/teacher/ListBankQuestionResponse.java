@@ -1,6 +1,5 @@
 package com.nguyenquanghai.aicheck.dto.response.teacher;
 
-import java.math.BigDecimal;
 import java.util.UUID;
 
 import lombok.*;
@@ -12,6 +11,5 @@ import lombok.*;
 public class ListBankQuestionResponse {
     private UUID questionId;
     private String content;
-    private String subjectCode;
-    private BigDecimal score;
+    private UUID subjectId;
 }

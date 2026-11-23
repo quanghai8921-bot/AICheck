@@ -8,7 +8,7 @@ import org.springframework.stereotype.Repository;
 import com.nguyenquanghai.aicheck.common.enums.ExamStatus;
 import com.nguyenquanghai.aicheck.dto.response.student.ListExamResponse;
 import com.nguyenquanghai.aicheck.dto.response.student.QuestionResponse;
-import com.nguyenquanghai.aicheck.dto.response.teacher.ListExamCreatedResponse;
+import com.nguyenquanghai.aicheck.dto.response.teacher.HistoryCreateExamResponse;
 import com.nguyenquanghai.aicheck.entity.QBankQuestion;
 import com.nguyenquanghai.aicheck.entity.QExam;
 import com.nguyenquanghai.aicheck.entity.QSubject;
@@ -29,11 +29,11 @@ public class ExamRepositoryImpl implements ExamRepositoryCustom {
 
         // Which tests did that teacher create history for?
         @Override
-        public List<ListExamCreatedResponse> findExamCreateByTeacherCode(UUID examId) {
+        public List<HistoryCreateExamResponse> findExamCreateByTeacherCode(UUID examId) {
 
                 return queryFactory
                                 .select(Projections.constructor(
-                                                ListExamCreatedResponse.class,
+                                                HistoryCreateExamResponse.class,
                                                 exam.examId,
                                                 exam.title,
                                                 exam.startAt,

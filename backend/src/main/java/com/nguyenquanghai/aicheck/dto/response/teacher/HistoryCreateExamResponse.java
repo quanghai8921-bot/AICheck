@@ -8,8 +8,8 @@ import lombok.*;
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
-@Builder 
-public class ListExamCreatedResponse {
+@Builder
+public class HistoryCreateExamResponse {
     private UUID examId;
     private String title;
     private LocalDateTime startAt;

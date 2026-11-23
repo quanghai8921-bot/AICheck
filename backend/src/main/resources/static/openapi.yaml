@@ -282,7 +282,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ListExamCreatedResponse'
+                $ref: '#/components/schemas/CreateExamResponse'
         '400':
           description: Dữ liệu nhập vào không hợp lệ hoặc thiếu thông tin
         '401':
@@ -778,7 +778,7 @@ components:
           description: ID môn học
 
     # 14. Phản hồi tạo bài kiểm tra thành công
-    ListExamCreatedResponse:
+    CreateExamResponse:
       type: object
       properties:
         examId:
@@ -786,51 +786,6 @@ components:
           format: uuid
           example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
           description: ID của bài kiểm tra vừa tạo
-        title:
-          type: string
-          example: "Kiểm tra giữa kỳ - Lớp CS201"
-          description: Tiêu đề bài kiểm tra
-        startAt:
-          type: string
-          format: date-time
-          example: "2024-10-18T09:00:00"
-          description: Thời gian bắt đầu mở ca thi
-        endAt:
-          type: string
-          format: date-time
-          example: "2024-10-18T10:30:00"
-          description: Thời gian kết thúc ca thi
-        createdBy:
-          type: string
-          format: uuid
-          example: "4fa85f64-5717-4562-b3fc-2c963f66afa6"
-          description: ID giáo viên tạo bài thi
-        createdAt:
-          type: string
-          format: date-time
-          example: "2024-10-15T08:30:00"
-          description: Thời điểm tạo bài thi
-        type:
-          type: string
-          example: "EXAM"
-          description: Hình thức thi (QUIZ, EXAM, HOMEWORK)
-        status:
-          type: string
-          example: "PREPARE"
-          description: Trạng thái kỳ thi (PREPARE, OPEN, CLOSED)
-        passcode:
-          type: string
-          example: "ENG882"
-          description: Mã passcode vào phòng thi
-        questionId:
-          type: string
-          format: uuid
-          example: "d3b07384-d113-4f44-96f7-bca888d3a111"
-          description: ID câu hỏi được chọn từ ngân hàng
-        subjectId:
-          type: string
-          example: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-          description: ID môn học
         message:
           type: string
           example: "Create exam successfully"

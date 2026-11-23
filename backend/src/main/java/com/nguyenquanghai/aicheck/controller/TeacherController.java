@@ -12,7 +12,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.nguyenquanghai.aicheck.dto.request.teacher.CreateExamRequest;
 import com.nguyenquanghai.aicheck.dto.response.teacher.ListBankQuestionResponse;
-import com.nguyenquanghai.aicheck.dto.response.teacher.ListExamCreatedResponse;
+import com.nguyenquanghai.aicheck.dto.response.teacher.CreateExamResponse;
+import com.nguyenquanghai.aicheck.dto.response.teacher.HistoryCreateExamResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.TeacherProfileResponse;
 import com.nguyenquanghai.aicheck.services.TeacherService;
 
@@ -35,9 +36,9 @@ public class TeacherController {
 
     @PostMapping("/create-exam")
     @PreAuthorize("hasRole('TEACHER')")
-    public ResponseEntity<ListExamCreatedResponse> createExam(
+    public ResponseEntity<CreateExamResponse> createExam(
             @Valid @RequestBody CreateExamRequest request) {
-        ListExamCreatedResponse create = teacherService.createExam(request);
+        CreateExamResponse create = teacherService.createExam(request);
         return ResponseEntity.ok(create);
     }
 

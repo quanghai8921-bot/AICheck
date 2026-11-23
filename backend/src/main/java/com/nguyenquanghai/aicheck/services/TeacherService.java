@@ -13,7 +13,8 @@ import com.nguyenquanghai.aicheck.common.enums.ExamType;
 import com.nguyenquanghai.aicheck.common.utils.SecurityUtils;
 import com.nguyenquanghai.aicheck.dto.request.teacher.CreateExamRequest;
 import com.nguyenquanghai.aicheck.dto.response.teacher.ListBankQuestionResponse;
-import com.nguyenquanghai.aicheck.dto.response.teacher.ListExamCreatedResponse;
+import com.nguyenquanghai.aicheck.dto.response.teacher.CreateExamResponse;
+import com.nguyenquanghai.aicheck.dto.response.teacher.HistoryCreateExamResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.TeacherProfileResponse;
 import com.nguyenquanghai.aicheck.entity.BankQuestion;
 import com.nguyenquanghai.aicheck.entity.Exam;
@@ -45,7 +46,7 @@ public class TeacherService {
     }
 
     @Transactional
-    public ListExamCreatedResponse createExam(CreateExamRequest request) {
+    public CreateExamResponse createExam(CreateExamRequest request) {
         UUID currentTeacherId = SecurityUtils.getCurrentUserId();
 
         Teacher teacher = teacherRepository.findById(currentTeacherId)
@@ -55,7 +56,7 @@ public class TeacherService {
         if (!request.getEndAt().isAfter(request.getStartAt())) {
             throw new IllegalArgumentException("endAt must be after startAt");
         }
-        if(request.getStartAt().isBefore(now)){
+        if (request.getStartAt().isBefore(now)) {
             throw new IllegalArgumentException("StartAt must be after now");
         }
         ExamType type = ExamType.valueOf(request.getType());
@@ -85,18 +86,8 @@ public class TeacherService {
                 .build();
         Exam saved = examRepository.save(exam);
 
-        return ListExamCreatedResponse.builder()
+        return CreateExamResponse.builder()
                 .examId(saved.getExamId())
-                .title(saved.getTitle())
-                .startAt(saved.getStartAt())
-                .endAt(saved.getEndAt())
-                .createdBy(currentTeacherId)
-                .createdAt(saved.getCreatedAt())
-                .type(saved.getType())
-                .status(saved.getStatus())
-                .passcode(saved.getPasscode())
-                .questionId(question.getQuestionId())
-                .subjectId(subject.getSubjectId().toString())
                 .message("Create exam successfully")
                 .build();
     }

@@ -29,16 +29,6 @@ export interface CreateExamRequest {
 
 export interface CreateExamResponse {
   examId: string;
-  title: string;
-  startAt: string;
-  endAt: string;
-  createdBy: string;
-  createdAt: string;
-  type: ExamType;
-  status: 'PREPARE' | 'OPEN' | string;
-  passcode: string;
-  questionId: string;
-  subjectId: string;
   message: string;
 }
 

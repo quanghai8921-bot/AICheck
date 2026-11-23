@@ -298,34 +298,12 @@ export default function CreateExamPage() {
                                 <div className="flex items-center gap-3">
                                     <span className="material-symbols-outlined text-[32px] text-emerald-600">check_circle</span>
                                     <div>
-                                        <h3 className="text-lg font-bold text-emerald-800">Tạo bài thi thành công</h3>
+                                        <h3 className="text-lg font-bold text-emerald-800">
+                                            {createdExam.message || "Tạo bài thi thành công"}
+                                        </h3>
                                         <p className="text-xs text-emerald-700">
-                                            Passcode của bài thi có thể xem trong mục Lịch sử bài thi đã tạo.
+                                            Bài thi đã được lưu vào hệ thống. Passcode và thông tin chi tiết có thể xem trong mục Lịch sử bài thi đã tạo.
                                         </p>
-                                    </div>
-                                </div>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                                    <div className="p-3 bg-white rounded-xl border border-emerald-100">
-                                        <span className="block text-xs text-slate-500">Tiêu đề</span>
-                                        <span className="font-semibold">{createdExam.title}</span>
-                                    </div>
-                                    <div className="p-3 bg-white rounded-xl border border-emerald-100">
-                                        <span className="block text-xs text-slate-500">Trạng thái</span>
-                                        <span className="font-semibold">
-                                            {STATUS_LABEL[createdExam.status] || createdExam.status}
-                                        </span>
-                                    </div>
-                                    <div className="p-3 bg-white rounded-xl border border-emerald-100">
-                                        <span className="block text-xs text-slate-500">Hình thức</span>
-                                        <span className="font-semibold">
-                                            {EXAM_TYPE_OPTIONS.find((o) => o.value === createdExam.type)?.label || createdExam.type}
-                                        </span>
-                                    </div>
-                                    <div className="p-3 bg-white rounded-xl border border-emerald-100">
-                                        <span className="block text-xs text-slate-500">Thời gian ca thi</span>
-                                        <span className="font-semibold">
-                                            {formatDateTimeDisplay(createdExam.startAt)} – {formatDateTimeDisplay(createdExam.endAt)}
-                                        </span>
                                     </div>
                                 </div>
                                 <div className="flex justify-end">

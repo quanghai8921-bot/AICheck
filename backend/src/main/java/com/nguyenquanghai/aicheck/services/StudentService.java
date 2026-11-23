@@ -199,4 +199,5 @@ public class StudentService {
         UUID currentStudentId = SecurityUtils.getCurrentUserId();
         return historyRepository.findStudentExamHistory(currentStudentId);
     }
+    
 }

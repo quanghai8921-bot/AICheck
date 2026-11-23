@@ -1,20 +1,295 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+    HistoryCreateExamResponse,
+    getHistoryCreateExam,
+    updateStatusExam,
+} from "@/app/services/teacherService";
+
+const EXAM_TYPE_MAP: Record<string, { label: string; badgeClass: string }> = {
+    EXAM: {
+        label: "Bài thi tự luận",
+        badgeClass: "bg-[#dce1ff] text-[#00164e]",
+    },
+    QUIZ: {
+        label: "Kiểm tra nhanh",
+        badgeClass: "bg-[#e0f2fe] text-[#0369a1]",
+    },
+    HOMEWORK: {
+        label: "Bài tập về nhà",
+        badgeClass: "bg-[#fef3c7] text-[#92400e]",
+    },
+};
+
+export type ExamStatusType = "OPEN" | "PREPARE" | "CLOSED";
+
+const normalizeStatus = (status?: string): ExamStatusType => {
+    const s = (status || "").toUpperCase();
+    if (s === "OPEN") return "OPEN";
+    if (s === "PREPARE" || s === "UPCOMING") return "PREPARE";
+    if (s === "CLOSED" || s === "FINISHED") return "CLOSED";
+    return "PREPARE";
+};
+
+const STATUS_TOGGLE_OPTIONS: Array<{
+    value: ExamStatusType;
+    label: string;
+    icon: string;
+    activeClass: string;
+    ping?: boolean;
+}> = [
+    {
+        value: "OPEN",
+        label: "Đang mở",
+        icon: "play_circle",
+        activeClass: "bg-[#004a31] text-[#6ffbbe] shadow-sm font-bold ring-1 ring-[#4edea3]/40",
+        ping: true,
+    },
+    {
+        value: "PREPARE",
+        label: "Chuẩn bị",
+        icon: "schedule",
+        activeClass: "bg-[#0284c7] text-white shadow-sm font-bold ring-1 ring-sky-300/40",
+    },
+    {
+        value: "CLOSED",
+        label: "Đóng bài",
+        icon: "lock",
+        activeClass: "bg-[#475569] text-white shadow-sm font-bold ring-1 ring-slate-400/40",
+    },
+];
+
+const formatDateTimeDisplay = (value?: string | null) => {
+    if (!value) return "---";
+    const d = new Date(value);
+    if (isNaN(d.getTime())) return value;
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const date = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+    const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return `${time} • ${date}`;
+};
+
+const getDurationMinutes = (startAt?: string, endAt?: string) => {
+    if (!startAt || !endAt) return null;
+    const s = new Date(startAt).getTime();
+    const e = new Date(endAt).getTime();
+    if (isNaN(s) || isNaN(e) || e <= s) return null;
+    const minutes = Math.round((e - s) / (60 * 1000));
+    return minutes;
+};
 
 export default function ExamHistoryPage() {
-    const [selectedSemester, setSelectedSemester] = useState("hk1-24-25");
-    const [activeFilter, setActiveFilter] = useState("all");
+    const [exams, setExams] = useState<HistoryCreateExamResponse[]>([]);
+    const [isLoading, setIsLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+
+    // Search & Filter state
+    const [searchQuery, setSearchQuery] = useState("");
+    const [statusFilter, setStatusFilter] = useState<string>("all");
+
+    // Copy indicator feedback
+    const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+    // Trạng thái cập nhật status exam
+    const [updatingExamId, setUpdatingExamId] = useState<string | null>(null);
+    const [actionToast, setActionToast] = useState<{
+        type: "success" | "error";
+        message: string;
+    } | null>(null);
+
+    // Tự động đóng thông báo sau 3.5 giây
+    useEffect(() => {
+        if (!actionToast) return;
+        const timer = setTimeout(() => {
+            setActionToast(null);
+        }, 3500);
+        return () => clearTimeout(timer);
+    }, [actionToast]);
+
+    const handleUpdateStatus = async (
+        examId: string,
+        targetStatus: ExamStatusType
+    ) => {
+        const currentExam = exams.find((e) => e.examId === examId);
+        if (!currentExam) return;
+
+        const currentNormalized = normalizeStatus(currentExam.status);
+        if (currentNormalized === targetStatus) return;
+
+        if (updatingExamId) return; // Tránh bấm nhiều lần liên tiếp khi đang gọi API
+
+        const oldStatus = currentExam.status;
+        setUpdatingExamId(examId);
+
+        // Cập nhật UI ngay lập tức (Optimistic Update)
+        setExams((prev) =>
+            prev.map((item) =>
+                item.examId === examId ? { ...item, status: targetStatus } : item
+            )
+        );
+
+        const statusLabelMap: Record<ExamStatusType, string> = {
+            OPEN: "Đang mở (OPEN)",
+            PREPARE: "Chuẩn bị (PREPARE)",
+            CLOSED: "Đóng bài (CLOSED)",
+        };
+
+        try {
+            const response = await updateStatusExam(examId, { status: targetStatus });
+            setActionToast({
+                type: "success",
+                message:
+                    response.message ||
+                    `Đã chuyển trạng thái sang "${statusLabelMap[targetStatus]}" thành công!`,
+            });
+        } catch (err: unknown) {
+            console.error("Lỗi cập nhật trạng thái bài kiểm tra:", err);
+            // Rollback lại trạng thái cũ nếu API báo lỗi
+            setExams((prev) =>
+                prev.map((item) =>
+                    item.examId === examId ? { ...item, status: oldStatus } : item
+                )
+            );
+            setActionToast({
+                type: "error",
+                message:
+                    err instanceof Error
+                        ? err.message
+                        : "Không thể cập nhật trạng thái bài kiểm tra. Vui lòng thử lại!",
+            });
+        } finally {
+            setUpdatingExamId(null);
+        }
+    };
+
+    const fetchExams = useCallback(async () => {
+        setIsLoading(true);
+        setError(null);
+        try {
+            const data = await getHistoryCreateExam();
+            setExams(Array.isArray(data) ? data : []);
+        } catch (err: unknown) {
+            console.error("Lỗi tải lịch sử bài thi:", err);
+            setError(
+                err instanceof Error
+                    ? err.message
+                    : "Không thể kết nối đến máy chủ. Vui lòng thử lại sau."
+            );
+        } finally {
+            setIsLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        fetchExams();
+    }, [fetchExams]);
+
+    const handleCopy = (text: string, key: string) => {
+        if (!navigator.clipboard) return;
+        navigator.clipboard.writeText(text);
+        setCopiedKey(key);
+        setTimeout(() => {
+            setCopiedKey((prev) => (prev === key ? null : prev));
+        }, 2000);
+    };
+
+    // Metrics Overview
+    const metrics = useMemo(() => {
+        const total = exams.length;
+        const open = exams.filter(
+            (e) => (e.status || "").toUpperCase() === "OPEN"
+        ).length;
+        const prepare = exams.filter(
+            (e) =>
+                (e.status || "").toUpperCase() === "PREPARE" ||
+                (e.status || "").toUpperCase() === "UPCOMING"
+        ).length;
+        const closed = exams.filter(
+            (e) =>
+                (e.status || "").toUpperCase() === "CLOSED" ||
+                (e.status || "").toUpperCase() === "FINISHED"
+        ).length;
+        return { total, open, prepare, closed };
+    }, [exams]);
+
+    // Filtered Exams
+    const filteredExams = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        return exams.filter((item) => {
+            // Match Status Filter
+            const s = (item.status || "").toUpperCase();
+            if (statusFilter !== "all") {
+                if (statusFilter === "OPEN" && s !== "OPEN") return false;
+                if (
+                    statusFilter === "PREPARE" &&
+                    s !== "PREPARE" &&
+                    s !== "UPCOMING"
+                )
+                    return false;
+                if (
+                    statusFilter === "CLOSED" &&
+                    s !== "CLOSED" &&
+                    s !== "FINISHED"
+                )
+                    return false;
+            }
+
+            // Match Search
+            if (!q) return true;
+            return (
+                (item.title && item.title.toLowerCase().includes(q)) ||
+                (item.content && item.content.toLowerCase().includes(q)) ||
+                (item.subjectCode && item.subjectCode.toLowerCase().includes(q)) ||
+                (item.passcode && item.passcode.toLowerCase().includes(q)) ||
+                (item.examId && item.examId.toLowerCase().includes(q)) ||
+                (item.createdBy && item.createdBy.toLowerCase().includes(q)) ||
+                (item.type && item.type.toLowerCase().includes(q))
+            );
+        });
+    }, [exams, searchQuery, statusFilter]);
+
+    const renderStatusBadge = (status?: string) => {
+        const s = (status || "").toUpperCase();
+        if (s === "OPEN") {
+            return (
+                <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#004a31] text-[#6ffbbe] text-xs font-bold tracking-tight shadow-sm">
+                    <span className="w-2 h-2 rounded-full bg-[#4edea3] animate-ping"></span>
+                    <span>Đang diễn ra • Đang mở</span>
+                </div>
+            );
+        }
+        if (s === "PREPARE" || s === "UPCOMING") {
+            return (
+                <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0284c7] text-[#e0f2fe] text-xs font-semibold">
+                    <span className="material-symbols-outlined text-[14px]">schedule</span>
+                    <span>Chờ mở ca thi</span>
+                </div>
+            );
+        }
+        if (s === "CLOSED" || s === "FINISHED") {
+            return (
+                <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#515f74] text-white text-xs font-semibold">
+                    <span className="material-symbols-outlined text-[14px]">lock</span>
+                    <span>Đã kết thúc</span>
+                </div>
+            );
+        }
+        return (
+            <div className="flex items-center gap-1 px-3 py-1 rounded-full bg-[#e5eeff] text-[#515f74] text-xs font-semibold">
+                <span>{status || "Chưa xác định"}</span>
+            </div>
+        );
+    };
 
     return (
         <div className="min-h-screen bg-[#f8f9ff] text-[#0b1c30] antialiased">
-
-            {/* Main Container */}
             <div className="flex flex-col min-h-screen">
-                <main className="flex-1 pt-2 w-full px-6 bg-[#f8f9ff] pb-4">
-                    <div className="flex flex-col w-full pt-4">
+                <main className="flex-1 pt-2 w-full px-6 bg-[#f8f9ff] pb-6">
+                    <div className="flex flex-col w-full pt-4 max-w-7xl mx-auto">
                         {/* Top Hero / Banner Overview */}
-                        <section className="relative w-full rounded-2xl bg-white p-6 mb-6 shadow-sm overflow-hidden">
+                        <section className="relative w-full rounded-2xl bg-white p-6 mb-6 shadow-sm overflow-hidden border border-slate-100">
                             <div className="absolute -right-20 -top-24 w-96 h-96 rounded-full bg-[#dce1ff]/30 blur-3xl pointer-events-none"></div>
                             <div className="absolute right-64 -bottom-20 w-80 h-80 rounded-full bg-[#6ffbbe]/20 blur-2xl pointer-events-none"></div>
 
@@ -25,791 +300,625 @@ export default function ExamHistoryPage() {
                                         aria-label="Breadcrumb"
                                         className="flex items-center gap-1 text-[#515f74] text-xs font-semibold mb-1"
                                     >
-                                        <a className="hover:text-[#00236f] transition-colors flex items-center gap-1" href="#">
+                                        <Link
+                                            className="hover:text-[#00236f] transition-colors flex items-center gap-1"
+                                            href="/pages/teacher/dashboard"
+                                        >
                                             <span className="material-symbols-outlined text-[15px]">home</span> Trang chủ
-                                        </a>
+                                        </Link>
                                         <span className="text-[#c5c5d3]">/</span>
-                                        <span className="hover:text-[#00236f] transition-colors cursor-pointer">
-                                            Quản lý bài thi
-                                        </span>
+                                        <span className="text-[#515f74]">Quản lý bài thi</span>
                                         <span className="text-[#c5c5d3]">/</span>
-                                        <span className="text-[#00236f] font-semibold">Lịch sử đề thi</span>
+                                        <span className="text-[#00236f] font-semibold">Lịch sử bài thi</span>
                                     </nav>
 
-                                    <h1 className="font-['Plus_Jakarta_Sans'] text-3xl font-bold text-[#00236f] tracking-tight">
+                                    <h1 className="font-['Plus_Jakarta_Sans'] text-2xl lg:text-3xl font-bold text-[#00236f] tracking-tight">
                                         Lịch Sử Bài Thi Đã Tạo
                                     </h1>
-                                    <p className="text-base text-[#515f74] mt-1">
-                                        Hệ thống lưu trữ, giám sát thời gian thực và quản lý hội đồng khảo thí học kỳ I
-                                        (2024 - 2025). Đã ghi nhận <strong>14 ca thi</strong> trực thuộc Bộ môn Công Nghệ
-                                        &amp; Khoa Học Máy Tính.
+                                    <p className="text-sm lg:text-base text-[#515f74] mt-1">
+                                        Danh sách các đề thi, ca thi tự luận do bạn khởi tạo. Dữ liệu thời gian thực được đồng bộ trực tiếp từ hệ thống khảo thí.
                                     </p>
                                 </div>
 
-                                {/* Quick Action & Academic Metrics Pill */}
+                                {/* Academic Metrics Pill */}
                                 <div className="flex flex-wrap items-center gap-4">
-                                    <div className="flex items-center gap-4 bg-[#eff4ff] px-4 py-2 rounded-xl">
+                                    <div className="flex items-center gap-4 bg-[#eff4ff] px-5 py-3 rounded-xl border border-blue-100">
                                         <div className="flex flex-col">
-                                            <span className="text-xs text-[#515f74] uppercase font-semibold">Ca thi đang mở</span>
+                                            <span className="text-xs text-[#515f74] uppercase font-semibold">
+                                                Tổng bài đã tạo
+                                            </span>
                                             <div className="flex items-center gap-1 mt-0.5">
-                                                <span className="w-2.5 h-2.5 rounded-full bg-[#4edea3] animate-ping"></span>
-                                                <span className="font-['Plus_Jakarta_Sans'] text-18px text-[#0b1c30] font-bold">
-                                                    02
+                                                <span className="font-['Plus_Jakarta_Sans'] text-xl text-[#00236f] font-bold">
+                                                    {isLoading ? "--" : String(metrics.total).padStart(2, "0")}
                                                 </span>
-                                                <span className="text-xs text-[#515f74]">hội đồng</span>
+                                                <span className="text-xs text-[#515f74]">đề thi</span>
                                             </div>
                                         </div>
                                         <div className="w-px h-8 bg-[#d3e4fe]"></div>
                                         <div className="flex flex-col">
                                             <span className="text-xs text-[#515f74] uppercase font-semibold">
-                                                Tổng SV làm bài
+                                                Đang mở ca
                                             </span>
-                                            <span className="font-['Plus_Jakarta_Sans'] text-18px text-[#00236f] font-bold">
-                                                118
-                                                <span className="text-sm text-[#515f74] font-normal"> / 120</span>
+                                            <div className="flex items-center gap-1 mt-0.5">
+                                                <span className="w-2.5 h-2.5 rounded-full bg-[#4edea3] animate-ping"></span>
+                                                <span className="font-['Plus_Jakarta_Sans'] text-xl text-[#004a31] font-bold">
+                                                    {isLoading ? "--" : String(metrics.open).padStart(2, "0")}
+                                                </span>
+                                                <span className="text-xs text-[#515f74]">ca thi</span>
+                                            </div>
+                                        </div>
+                                        <div className="w-px h-8 bg-[#d3e4fe]"></div>
+                                        <div className="flex flex-col">
+                                            <span className="text-xs text-[#515f74] uppercase font-semibold">
+                                                Chờ mở
+                                            </span>
+                                            <span className="font-['Plus_Jakarta_Sans'] text-xl text-[#0284c7] font-bold mt-0.5">
+                                                {isLoading ? "--" : String(metrics.prepare).padStart(2, "0")}
                                             </span>
                                         </div>
                                     </div>
+
+                                    {/* Action Button: Create New */}
+                                    <Link
+                                        href="/pages/teacher/dashboard/exam/createExam"
+                                        className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#00236f] text-white hover:bg-[#1e3a8a] text-sm font-semibold shadow-sm transition-all shadow-blue-900/10 hover:shadow-md"
+                                    >
+                                        <span className="material-symbols-outlined text-[20px]">add_circle</span>
+                                        <span>Tạo đề thi mới</span>
+                                    </Link>
                                 </div>
                             </div>
                         </section>
 
                         {/* Control & Filter Toolbar Strip */}
-                        <section className="w-full bg-white rounded-xl p-4 shadow-sm mb-6 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
+                        <section className="w-full bg-white rounded-xl p-4 shadow-sm mb-6 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 border border-slate-100">
                             {/* Search Bar */}
                             <div className="relative flex-1 min-w-[280px]">
                                 <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-[#515f74] text-[20px] pointer-events-none">
                                     search
                                 </span>
                                 <input
-                                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#eff4ff] text-[#0b1c30] placeholder:text-[#757682] text-sm focus:outline-none focus:bg-white focus:shadow-[0_0_0_2px_rgba(30,58,138,0.3)] transition-all"
-                                    placeholder="Tìm theo tên học phần, mã môn (ENG302, CS201, DB102...)"
+                                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#eff4ff] text-[#0b1c30] placeholder:text-[#757682] text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#00236f] transition-all"
+                                    placeholder="Tìm theo tiêu đề, nội dung câu hỏi, mã môn, passcode hoặc mã đề..."
                                     type="text"
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
                                 />
+                                {searchQuery && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setSearchQuery("")}
+                                        className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[#757682] hover:text-[#0b1c30]"
+                                    >
+                                        <span className="material-symbols-outlined text-[16px]">close</span>
+                                    </button>
+                                )}
                             </div>
 
                             {/* Filter Group */}
                             <div className="flex flex-wrap items-center gap-2">
-                                {/* Semester Selector */}
-                                <div className="relative flex items-center bg-[#eff4ff] rounded-xl px-2 py-1.5">
-                                    <span className="material-symbols-outlined text-[#515f74] text-[18px] ml-1 mr-1.5">
-                                        date_range
-                                    </span>
-                                    <select
-                                        className="bg-transparent text-[#0b1c30] text-sm font-semibold focus:outline-none pr-6 cursor-pointer"
-                                        value={selectedSemester}
-                                        onChange={(e) => setSelectedSemester(e.target.value)}
-                                    >
-                                        <option value="hk1-24-25">Học kỳ 1 năm học 2024-2025</option>
-                                        <option value="hk3-23-24">Học kỳ Phụ (Hè 2024)</option>
-                                        <option value="hk2-23-24">Học kỳ 2 năm học 2023-2024</option>
-                                    </select>
-                                </div>
-
                                 {/* Status Quick Filters */}
                                 <div className="flex items-center gap-1 bg-[#eff4ff] p-1 rounded-xl text-xs font-semibold">
                                     <button
-                                        className={`px-3 py-1.5 rounded-lg transition-colors ${activeFilter === "all"
-                                            ? "bg-white text-[#00236f] font-bold shadow-sm"
-                                            : "text-[#515f74] hover:text-[#0b1c30]"
-                                            }`}
+                                        className={`px-3 py-1.5 rounded-lg transition-colors ${
+                                            statusFilter === "all"
+                                                ? "bg-white text-[#00236f] font-bold shadow-sm"
+                                                : "text-[#515f74] hover:text-[#0b1c30]"
+                                        }`}
                                         type="button"
-                                        onClick={() => setActiveFilter("all")}
+                                        onClick={() => setStatusFilter("all")}
                                     >
-                                        Tất cả (5)
+                                        Tất cả ({metrics.total})
                                     </button>
                                     <button
-                                        className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1 ${activeFilter === "ongoing"
-                                            ? "bg-white text-[#00236f] font-bold shadow-sm"
-                                            : "text-[#515f74] hover:text-[#0b1c30]"
-                                            }`}
+                                        className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1 ${
+                                            statusFilter === "OPEN"
+                                                ? "bg-white text-[#004a31] font-bold shadow-sm"
+                                                : "text-[#515f74] hover:text-[#0b1c30]"
+                                        }`}
                                         type="button"
-                                        onClick={() => setActiveFilter("ongoing")}
+                                        onClick={() => setStatusFilter("OPEN")}
                                     >
-                                        <span className="w-2 h-2 rounded-full bg-[#4edea3]"></span> Đang diễn ra (2)
+                                        <span className="w-2 h-2 rounded-full bg-[#4edea3]"></span>
+                                        Đang mở ({metrics.open})
                                     </button>
                                     <button
-                                        className={`px-3 py-1.5 rounded-lg transition-colors ${activeFilter === "pending"
-                                            ? "bg-white text-[#00236f] font-bold shadow-sm"
-                                            : "text-[#515f74] hover:text-[#0b1c30]"
-                                            }`}
+                                        className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1 ${
+                                            statusFilter === "PREPARE"
+                                                ? "bg-white text-[#0284c7] font-bold shadow-sm"
+                                                : "text-[#515f74] hover:text-[#0b1c30]"
+                                        }`}
                                         type="button"
-                                        onClick={() => setActiveFilter("pending")}
+                                        onClick={() => setStatusFilter("PREPARE")}
                                     >
-                                        Chờ mở đề (1)
+                                        Chuẩn bị ({metrics.prepare})
                                     </button>
                                     <button
-                                        className={`px-3 py-1.5 rounded-lg transition-colors ${activeFilter === "finished"
-                                            ? "bg-white text-[#00236f] font-bold shadow-sm"
-                                            : "text-[#515f74] hover:text-[#0b1c30]"
-                                            }`}
+                                        className={`px-3 py-1.5 rounded-lg transition-colors ${
+                                            statusFilter === "CLOSED"
+                                                ? "bg-white text-[#515f74] font-bold shadow-sm"
+                                                : "text-[#515f74] hover:text-[#0b1c30]"
+                                        }`}
                                         type="button"
-                                        onClick={() => setActiveFilter("finished")}
+                                        onClick={() => setStatusFilter("CLOSED")}
                                     >
-                                        Đã kết thúc (1)
-                                    </button>
-                                    <button
-                                        className={`px-3 py-1.5 rounded-lg transition-colors ${activeFilter === "draft"
-                                            ? "bg-white text-[#00236f] font-bold shadow-sm"
-                                            : "text-[#515f74] hover:text-[#0b1c30]"
-                                            }`}
-                                        type="button"
-                                        onClick={() => setActiveFilter("draft")}
-                                    >
-                                        Bản nháp (1)
+                                        Đóng bài ({metrics.closed})
                                     </button>
                                 </div>
 
-                                {/* Export Tools */}
+                                {/* Refresh Button */}
                                 <button
-                                    className="flex items-center justify-center w-10 h-10 rounded-xl bg-[#eff4ff] text-[#515f74] hover:text-[#00236f] hover:bg-[#e5eeff] transition-colors"
-                                    title="Xuất báo cáo tổng quan"
+                                    onClick={fetchExams}
+                                    disabled={isLoading}
+                                    className="flex items-center justify-center h-10 px-3 rounded-xl bg-[#eff4ff] text-[#515f74] hover:text-[#00236f] hover:bg-[#e5eeff] transition-colors disabled:opacity-50"
+                                    title="Tải lại danh sách"
                                     type="button"
                                 >
-                                    <span className="material-symbols-outlined text-[20px]">file_download</span>
+                                    <span
+                                        className={`material-symbols-outlined text-[20px] ${
+                                            isLoading ? "animate-spin" : ""
+                                        }`}
+                                    >
+                                        refresh
+                                    </span>
                                 </button>
                             </div>
                         </section>
+
+                        {/* Error Alert */}
+                        {error && (
+                            <div className="w-full mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 flex items-start justify-between gap-3">
+                                <div className="flex items-start gap-2">
+                                    <span className="material-symbols-outlined text-[20px] text-red-600 mt-0.5">
+                                        error
+                                    </span>
+                                    <div className="flex flex-col">
+                                        <span className="font-semibold text-sm">
+                                            Không thể tải lịch sử bài thi
+                                        </span>
+                                        <span className="text-xs text-red-700 mt-0.5">
+                                            {error}
+                                        </span>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={fetchExams}
+                                    className="px-3 py-1 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 transition-colors"
+                                >
+                                    Thử lại
+                                </button>
+                            </div>
+                        )}
+
+                        {/* Loading Skeletons */}
+                        {isLoading && (
+                            <div className="flex flex-col gap-5">
+                                {[1, 2, 3].map((i) => (
+                                    <div
+                                        key={i}
+                                        className="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 animate-pulse flex flex-col gap-4"
+                                    >
+                                        <div className="flex justify-between items-start gap-4">
+                                            <div className="flex flex-col gap-2 w-3/4">
+                                                <div className="flex gap-2">
+                                                    <div className="w-24 h-5 bg-slate-200 rounded-full"></div>
+                                                    <div className="w-32 h-5 bg-slate-200 rounded-full"></div>
+                                                    <div className="w-28 h-5 bg-slate-200 rounded-full"></div>
+                                                </div>
+                                                <div className="w-2/3 h-7 bg-slate-200 rounded-lg mt-1"></div>
+                                                <div className="w-1/2 h-4 bg-slate-200 rounded"></div>
+                                            </div>
+                                            <div className="w-32 h-8 bg-slate-200 rounded-full"></div>
+                                        </div>
+                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
+                                            <div className="h-16 bg-slate-100 rounded-xl"></div>
+                                            <div className="h-16 bg-slate-100 rounded-xl"></div>
+                                            <div className="h-16 bg-slate-100 rounded-xl"></div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* Empty State */}
+                        {!isLoading && !error && filteredExams.length === 0 && (
+                            <div className="w-full bg-white rounded-2xl p-12 text-center border border-slate-100 shadow-sm flex flex-col items-center justify-center my-4">
+                                <div className="w-16 h-16 rounded-2xl bg-[#eff4ff] text-[#00236f] flex items-center justify-center mb-4">
+                                    <span className="material-symbols-outlined text-[36px]">
+                                        history_edu
+                                    </span>
+                                </div>
+                                <h3 className="font-['Plus_Jakarta_Sans'] text-lg font-bold text-[#0b1c30]">
+                                    {exams.length === 0
+                                        ? "Chưa có bài thi nào được tạo"
+                                        : "Không tìm thấy bài thi phù hợp"}
+                                </h3>
+                                <p className="text-sm text-[#515f74] max-w-md mt-1 mb-6">
+                                    {exams.length === 0
+                                        ? "Bạn chưa khởi tạo bài thi hoặc ca thi nào trên hệ thống. Hãy tạo đề thi đầu tiên ngay bây giờ!"
+                                        : "Không có đề thi nào khớp với điều kiện tìm kiếm và bộ lọc hiện tại. Hãy thử từ khóa khác."}
+                                </p>
+                                {exams.length === 0 ? (
+                                    <Link
+                                        href="/pages/teacher/dashboard/exam/createExam"
+                                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#00236f] text-white hover:bg-[#1e3a8a] text-sm font-semibold transition-all shadow-sm"
+                                    >
+                                        <span className="material-symbols-outlined text-[18px]">add</span>
+                                        <span>Bắt đầu tạo bài thi</span>
+                                    </Link>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setSearchQuery("");
+                                            setStatusFilter("all");
+                                        }}
+                                        className="px-4 py-2 rounded-xl bg-[#eff4ff] text-[#00236f] text-sm font-semibold hover:bg-[#e5eeff] transition-colors"
+                                    >
+                                        Đặt lại bộ lọc
+                                    </button>
+                                )}
+                            </div>
+                        )}
 
                         {/* Examination Cards Flow */}
-                        <div className="flex flex-col gap-6 pb-2">
-                            {/* CARD 1: ENG302 */}
-                            <article className="relative bg-white rounded-2xl p-6 shadow-sm hover:shadow-md transition-shadow flex flex-col gap-4 overflow-hidden">
-                                <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#004a31] via-[#4edea3] to-[#1e3a8a]"></div>
-                                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 pt-1">
-                                    <div className="flex flex-col">
-                                        <div className="flex flex-wrap items-center gap-2 mb-1">
-                                            <span className="px-2.5 py-0.5 rounded-full bg-[#dce1ff] text-[#00164e] text-xs font-bold tracking-wide">
-                                                ENG302 - NHÓM 02
-                                            </span>
-                                            <span className="px-2 py-0.5 rounded-full bg-[#e5eeff] text-[#515f74] text-xs">
-                                                Thi Tự Luận Học Thuật (Online Essay Writing)
-                                            </span>
-                                            <span className="px-2 py-0.5 rounded-full bg-[#e5eeff] text-[#515f74] text-xs flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[14px]">lock</span> Passcode:{" "}
-                                                <code className="font-bold text-[#0b1c30]">WRIT-2024</code>
-                                            </span>
-                                        </div>
-                                        <h2 className="font-['Plus_Jakarta_Sans'] text-xl font-bold text-[#0b1c30] hover:text-[#00236f] transition-colors cursor-pointer">
-                                            Kỹ Năng Viết Học Thuật Tiếng Anh Nâng Cao (Academic Essay Writing &amp;
-                                            Argumentation)
-                                        </h2>
-                                        <div className="flex items-center gap-4 text-[#515f74] text-sm mt-1">
-                                            <span className="flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[16px] text-[#757682]">
-                                                    meeting_room
-                                                </span>{" "}
-                                                Phòng: <strong>LAB-C304 Trực Tuyến</strong>
-                                            </span>
-                                            <span className="flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[16px] text-[#757682]">
-                                                    calendar_today
-                                                </span>{" "}
-                                                Ngày 24/10/2024
-                                            </span>
-                                            <span className="flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[16px] text-[#757682]">
-                                                    schedule
-                                                </span>{" "}
-                                                Ca thi: 08:30 – 10:30 (120 phút)
-                                            </span>
-                                        </div>
-                                    </div>
+                        {!isLoading && !error && filteredExams.length > 0 && (
+                            <div className="flex flex-col gap-5 pb-2">
+                                {filteredExams.map((exam) => {
+                                    const typeInfo = EXAM_TYPE_MAP[
+                                        (exam.type || "").toUpperCase()
+                                    ] || {
+                                        label: exam.type || "Tự luận",
+                                        badgeClass: "bg-[#e5eeff] text-[#515f74]",
+                                    };
 
-                                    <div className="flex flex-row lg:flex-col items-end justify-between gap-2 flex-shrink-0">
-                                        <div className="flex items-center gap-1 px-3 py-1 rounded-full bg-[#004a31] text-[#6ffbbe] text-xs font-bold tracking-tight">
-                                            <span className="w-2 h-2 rounded-full bg-[#4edea3] animate-ping"></span>
-                                            <span>Đang diễn ra • Đang thu bài</span>
-                                        </div>
-                                        <div className="flex items-center gap-2 bg-[#dce9ff] px-4 py-1.5 rounded-xl">
-                                            <span className="material-symbols-outlined text-[#00236f] text-[18px]">
-                                                timer
-                                            </span>
-                                            <div className="flex flex-col text-right">
-                                                <span className="text-[10px] text-[#515f74] uppercase font-semibold leading-none">
-                                                    Thời gian còn lại
-                                                </span>
-                                                <span className="font-['Plus_Jakarta_Sans'] text-lg text-[#00236f] font-bold tracking-wider leading-tight">
-                                                    00:42:15
-                                                </span>
+                                    const duration = getDurationMinutes(
+                                        exam.startAt,
+                                        exam.endAt
+                                    );
+
+                                    const isPasscodeCopied =
+                                        copiedKey === `passcode-${exam.examId}`;
+                                    const isExamIdCopied =
+                                        copiedKey === `examId-${exam.examId}`;
+
+                                    return (
+                                        <article
+                                            key={exam.examId}
+                                            className="relative bg-white rounded-2xl p-6 shadow-sm hover:shadow-md transition-shadow flex flex-col gap-4 overflow-hidden border border-slate-100"
+                                        >
+                                            {/* Top accent line */}
+                                            <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#00236f] via-[#4edea3] to-[#1e3a8a]"></div>
+
+                                            {/* Header of Card */}
+                                            <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 pt-1">
+                                                <div className="flex flex-col flex-1">
+                                                    {/* Badges Strip */}
+                                                    <div className="flex flex-wrap items-center gap-2 mb-2">
+                                                        {exam.subjectCode && (
+                                                            <span className="px-2.5 py-0.5 rounded-full bg-[#eff4ff] text-[#00236f] text-xs font-bold tracking-wide border border-blue-100">
+                                                                Môn: {exam.subjectCode}
+                                                            </span>
+                                                        )}
+                                                        <span
+                                                            className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${typeInfo.badgeClass}`}
+                                                        >
+                                                            {typeInfo.label}
+                                                        </span>
+                                                        {exam.passcode && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    handleCopy(
+                                                                        exam.passcode,
+                                                                        `passcode-${exam.examId}`
+                                                                    )
+                                                                }
+                                                                title="Bấm để sao chép mã passcode"
+                                                                className="px-2.5 py-0.5 rounded-full bg-[#e5eeff] hover:bg-[#dce9ff] text-[#0b1c30] text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer group"
+                                                            >
+                                                                <span className="material-symbols-outlined text-[13px] text-[#515f74]">
+                                                                    lock
+                                                                </span>
+                                                                <span>Passcode:</span>
+                                                                <code className="font-bold text-[#00236f] group-hover:underline">
+                                                                    {exam.passcode}
+                                                                </code>
+                                                                <span className="material-symbols-outlined text-[13px] text-[#515f74]">
+                                                                    {isPasscodeCopied
+                                                                        ? "check"
+                                                                        : "content_copy"}
+                                                                </span>
+                                                                {isPasscodeCopied && (
+                                                                    <span className="text-[10px] text-green-700 font-bold ml-0.5">
+                                                                        Đã chép
+                                                                    </span>
+                                                                )}
+                                                            </button>
+                                                        )}
+                                                    </div>
+
+                                                    {/* Exam Title */}
+                                                    <h2 className="font-['Plus_Jakarta_Sans'] text-lg lg:text-xl font-bold text-[#0b1c30] hover:text-[#00236f] transition-colors">
+                                                        {exam.title || "Bài kiểm tra chưa đặt tên"}
+                                                    </h2>
+
+                                                    {/* Meta Identifiers */}
+                                                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-[#515f74] mt-1.5">
+                                                        <div className="flex items-center gap-1">
+                                                            <span className="text-[#757682]">Mã đề:</span>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    handleCopy(
+                                                                        exam.examId,
+                                                                        `examId-${exam.examId}`
+                                                                    )
+                                                                }
+                                                                title="Bấm để sao chép Exam ID"
+                                                                className="font-mono text-[#00236f] font-semibold hover:underline flex items-center gap-0.5"
+                                                            >
+                                                                <span>{exam.examId}</span>
+                                                                <span className="material-symbols-outlined text-[12px]">
+                                                                    {isExamIdCopied
+                                                                        ? "check"
+                                                                        : "content_copy"}
+                                                                </span>
+                                                            </button>
+                                                        </div>
+
+                                                        {exam.questionId && (
+                                                            <div className="flex items-center gap-1">
+                                                                <span className="text-[#757682]">Câu hỏi ngân hàng:</span>
+                                                                <span className="font-mono text-[#515f74]">
+                                                                    {exam.questionId.substring(0, 8)}...
+                                                                </span>
+                                                            </div>
+                                                        )}
+
+                                                        {exam.createdBy && (
+                                                            <div className="flex items-center gap-1">
+                                                                <span className="text-[#757682]">Người tạo:</span>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        handleCopy(
+                                                                            exam.createdBy,
+                                                                            `createdBy-${exam.examId}`
+                                                                        )
+                                                                    }
+                                                                    title="Bấm để sao chép mã người tạo"
+                                                                    className="font-mono text-[#515f74] hover:text-[#00236f] flex items-center gap-0.5"
+                                                                >
+                                                                    <span>{exam.createdBy.substring(0, 8)}...</span>
+                                                                    <span className="material-symbols-outlined text-[12px]">
+                                                                        {copiedKey === `createdBy-${exam.examId}`
+                                                                            ? "check"
+                                                                            : "content_copy"}
+                                                                    </span>
+                                                                </button>
+                                                            </div>
+                                                        )}
+
+                                                        {exam.createdAt && (
+                                                            <div className="flex items-center gap-1">
+                                                                <span className="material-symbols-outlined text-[14px] text-[#757682]">
+                                                                    event_available
+                                                                </span>
+                                                                <span>
+                                                                    Tạo: {formatDateTimeDisplay(exam.createdAt)}
+                                                                </span>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                </div>
+
+                                                {/* Nút gạt 3 trạng thái ca thi: Đang mở (OPEN), Chuẩn bị (PREPARE), Đóng bài (CLOSED) */}
+                                                <div className="flex flex-col items-start lg:items-end gap-1.5 flex-shrink-0">
+                                                    <div className="flex items-center gap-1.5 text-xs text-[#515f74]">
+                                                        <span className="font-semibold uppercase tracking-wider text-[11px] text-[#757682]">
+                                                            Trạng thái:
+                                                        </span>
+                                                        {updatingExamId === exam.examId && (
+                                                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#00236f] animate-pulse">
+                                                                <span className="material-symbols-outlined text-[13px] animate-spin">
+                                                                    progress_activity
+                                                                </span>
+                                                                Đang lưu...
+                                                            </span>
+                                                        )}
+                                                    </div>
+
+                                                    <div
+                                                        className="inline-flex items-center p-1 bg-[#eff4ff] rounded-xl border border-blue-100 shadow-xs"
+                                                        role="group"
+                                                        aria-label="Chuyển trạng thái ca thi"
+                                                    >
+                                                        {STATUS_TOGGLE_OPTIONS.map((opt) => {
+                                                            const isSelected = normalizeStatus(exam.status) === opt.value;
+                                                            const isBusy = updatingExamId === exam.examId;
+
+                                                            return (
+                                                                <button
+                                                                    key={opt.value}
+                                                                    type="button"
+                                                                    disabled={isBusy}
+                                                                    onClick={() => handleUpdateStatus(exam.examId, opt.value)}
+                                                                    title={`Chuyển sang ${opt.label} (${opt.value})`}
+                                                                    className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all duration-200 select-none ${
+                                                                        isSelected
+                                                                            ? opt.activeClass
+                                                                            : "text-[#515f74] hover:text-[#0b1c30] hover:bg-white/70 font-medium"
+                                                                    } ${isBusy ? "opacity-60 cursor-not-allowed" : "cursor-pointer"}`}
+                                                                >
+                                                                    {isSelected && opt.ping && (
+                                                                        <span className="w-1.5 h-1.5 rounded-full bg-[#4edea3] animate-ping" />
+                                                                    )}
+                                                                    <span className="material-symbols-outlined text-[15px] leading-none">
+                                                                        {opt.icon}
+                                                                    </span>
+                                                                    <span>{opt.label}</span>
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
                                             </div>
-                                        </div>
-                                    </div>
-                                </div>
 
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
-                                    <div className="bg-[#eff4ff] rounded-xl p-4 flex flex-col justify-between">
-                                        <div className="flex items-center justify-between mb-1">
-                                            <span className="text-xs text-[#515f74] uppercase font-semibold">
-                                                Tỷ lệ SV đang làm bài
-                                            </span>
-                                            <span className="text-sm font-bold text-[#00311f]">96.6%</span>
-                                        </div>
-                                        <div className="w-full bg-[#d3e4fe] rounded-full h-2.5 overflow-hidden my-1">
-                                            <div className="bg-[#004a31] h-full rounded-full transition-all duration-500" style={{ width: "96.6%" }}></div>
-                                        </div>
-                                        <div className="flex items-center justify-between text-xs text-[#515f74] mt-1">
-                                            <span>Đã kết nối: <strong className="text-[#0b1c30]">58 / 60 SV</strong></span>
-                                            <span className="text-[#ba1a1a] font-medium">02 vắng mặt</span>
-                                        </div>
-                                    </div>
+                                            {/* Question Content Box */}
+                                            {exam.content && (
+                                                <div className="bg-[#eff4ff]/60 border border-blue-100 rounded-xl p-4 flex flex-col gap-1.5 text-sm text-[#0b1c30]">
+                                                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#00236f] uppercase tracking-wide">
+                                                        <span className="material-symbols-outlined text-[16px]">quiz</span>
+                                                        <span>Nội dung câu hỏi:</span>
+                                                    </div>
+                                                    <p className="text-sm text-[#334155] whitespace-pre-line leading-relaxed">
+                                                        {exam.content}
+                                                    </p>
+                                                </div>
+                                            )}
 
-                                    <div className="bg-[#eff4ff] rounded-xl p-4 flex items-center justify-between">
-                                        <div className="flex flex-col">
-                                            <span className="text-xs text-[#515f74] uppercase font-semibold">
-                                                Bài nộp lưu trữ Cloud
-                                            </span>
-                                            <span className="font-['Plus_Jakarta_Sans'] text-xl font-bold text-[#00236f] mt-0.5">
-                                                46 / 58
-                                            </span>
-                                            <span className="text-[12px] text-[#515f74]">Tự động đồng bộ mỗi 15 giây</span>
-                                        </div>
-                                        <svg className="w-20 h-10 text-[#1e3a8a]" fill="none" viewBox="0 0 80 40">
-                                            <path
-                                                d="M0 32 L15 28 L30 25 L45 18 L60 12 L75 4"
-                                                stroke="currentColor"
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                                strokeWidth="2.5"
-                                            />
-                                            <circle className="fill-[#00236f]" cx="75" cy="4" r="3.5" />
-                                        </svg>
-                                    </div>
+                                            {/* Schedule Info Strip */}
+                                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
+                                                {/* Start Time */}
+                                                <div className="bg-[#eff4ff] rounded-xl p-3.5 flex items-center gap-3 border border-blue-50">
+                                                    <div className="w-10 h-10 rounded-lg bg-white text-[#00236f] flex items-center justify-center shadow-xs">
+                                                        <span className="material-symbols-outlined text-[20px]">
+                                                            play_circle
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex flex-col">
+                                                        <span className="text-[11px] text-[#515f74] uppercase font-semibold">
+                                                            Bắt đầu ca thi
+                                                        </span>
+                                                        <span className="text-sm font-bold text-[#0b1c30] mt-0.5">
+                                                            {formatDateTimeDisplay(exam.startAt)}
+                                                        </span>
+                                                    </div>
+                                                </div>
 
-                                    <div className="bg-[#eff4ff] rounded-xl p-4 flex items-center gap-4">
-                                        <div className="w-12 h-12 rounded-xl bg-[#6ffbbe]/30 flex items-center justify-center text-[#00311f] flex-shrink-0">
-                                            <span className="material-symbols-outlined text-[26px]">verified_user</span>
-                                        </div>
-                                        <div className="flex flex-col">
-                                            <span className="text-xs text-[#515f74] uppercase font-semibold">
-                                                Giám sát khảo thí (Safe Exam)
-                                            </span>
-                                            <span className="text-sm font-bold text-[#0b1c30]">
-                                                Khóa màn hình &amp; AI Check
-                                            </span>
-                                            <span className="text-[12px] text-[#00311f] font-medium">
-                                                0 trường hợp nghi vấn bất thường
-                                            </span>
-                                        </div>
-                                    </div>
-                                </div>
+                                                {/* End Time */}
+                                                <div className="bg-[#eff4ff] rounded-xl p-3.5 flex items-center gap-3 border border-blue-50">
+                                                    <div className="w-10 h-10 rounded-lg bg-white text-[#00236f] flex items-center justify-center shadow-xs">
+                                                        <span className="material-symbols-outlined text-[20px]">
+                                                            stop_circle
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex flex-col">
+                                                        <span className="text-[11px] text-[#515f74] uppercase font-semibold">
+                                                            Kết thúc ca thi
+                                                        </span>
+                                                        <span className="text-sm font-bold text-[#0b1c30] mt-0.5">
+                                                            {formatDateTimeDisplay(exam.endAt)}
+                                                        </span>
+                                                    </div>
+                                                </div>
 
-                                <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-                                    <div className="flex items-center gap-1 text-[#515f74] text-xs font-semibold">
-                                        <span className="material-symbols-outlined text-[16px] text-[#00311f]">
-                                            check_circle
-                                        </span>
-                                        <span>Đề thi chính thức đã niêm phong mã hóa SHA-256</span>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        <button
-                                            className="px-4 py-2 rounded-xl bg-[#dce9ff] hover:bg-[#d3e4fe] text-[#0b1c30] text-sm font-semibold transition-colors flex items-center gap-1.5"
-                                            type="button"
-                                        >
-                                            <span className="material-symbols-outlined text-[18px]">visibility</span>
-                                            <span>Xem chi tiết ca thi</span>
-                                        </button>
-                                        <button
-                                            className="px-4 py-2 rounded-xl bg-[#dce9ff] hover:bg-[#d3e4fe] text-[#0b1c30] text-sm font-semibold transition-colors flex items-center gap-1.5"
-                                            type="button"
-                                        >
-                                            <span className="material-symbols-outlined text-[18px]">
-                                                download_for_offline
-                                            </span>
-                                            <span>Xuất bài nộp</span>
-                                        </button>
-                                    </div>
-                                </div>
-                            </article>
-
-                            {/* CARD 2: CS201 */}
-                            <article className="relative bg-white rounded-2xl p-6 shadow-sm hover:shadow-md transition-shadow flex flex-col gap-4 overflow-hidden">
-                                <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#004a31] via-[#4edea3] to-[#00236f]"></div>
-                                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 pt-1">
-                                    <div className="flex flex-col">
-                                        <div className="flex flex-wrap items-center gap-2 mb-1">
-                                            <span className="px-2.5 py-0.5 rounded-full bg-[#dce1ff] text-[#00164e] text-xs font-bold tracking-wide">
-                                                CS201 - NHÓM 01
-                                            </span>
-                                            <span className="px-2 py-0.5 rounded-full bg-[#e5eeff] text-[#515f74] text-xs">
-                                                Tự luận thuật toán &amp; Thiết kế mã giả (Pseudo-code Analysis)
-                                            </span>
-                                            <span className="px-2 py-0.5 rounded-full bg-[#e5eeff] text-[#515f74] text-xs flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[14px]">lock</span> Passcode:{" "}
-                                                <code className="font-bold text-[#0b1c30]">ALGO-CS201</code>
-                                            </span>
-                                        </div>
-                                        <h2 className="font-['Plus_Jakarta_Sans'] text-xl font-bold text-[#0b1c30] hover:text-[#00236f] transition-colors cursor-pointer">
-                                            Cấu Trúc Dữ Liệu &amp; Giải Thuật Ứng Dụng (Applied Data Structures &amp; Algorithms)
-                                        </h2>
-                                        <div className="flex items-center gap-4 text-[#515f74] text-sm mt-1">
-                                            <span className="flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[16px] text-[#757682]">
-                                                    meeting_room
-                                                </span>{" "}
-                                                Phòng: <strong>SERVER-ROOM 02</strong>
-                                            </span>
-                                            <span className="flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[16px] text-[#757682]">
-                                                    calendar_today
-                                                </span>{" "}
-                                                Ngày 24/10/2024
-                                            </span>
-                                            <span className="flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[16px] text-[#757682]">
-                                                    schedule
-                                                </span>{" "}
-                                                Ca thi: 09:00 – 10:45 (105 phút)
-                                            </span>
-                                        </div>
-                                    </div>
-
-                                    <div className="flex flex-row lg:flex-col items-end justify-between gap-2 flex-shrink-0">
-                                        <div className="flex items-center gap-1 px-3 py-1 rounded-full bg-[#004a31] text-[#6ffbbe] text-xs font-bold tracking-tight">
-                                            <span className="w-2 h-2 rounded-full bg-[#4edea3] animate-ping"></span>
-                                            <span>Đang diễn ra • Giám sát cao độ</span>
-                                        </div>
-                                        <div className="flex items-center gap-2 bg-[#dce9ff] px-4 py-1.5 rounded-xl">
-                                            <span className="material-symbols-outlined text-[#00236f] text-[18px]">
-                                                timer
-                                            </span>
-                                            <div className="flex flex-col text-right">
-                                                <span className="text-[10px] text-[#515f74] uppercase font-semibold leading-none">
-                                                    Thời gian còn lại
-                                                </span>
-                                                <span className="font-['Plus_Jakarta_Sans'] text-lg text-[#00236f] font-bold tracking-wider leading-tight">
-                                                    01:02:40
-                                                </span>
+                                                {/* Duration */}
+                                                <div className="bg-[#eff4ff] rounded-xl p-3.5 flex items-center gap-3 border border-blue-50">
+                                                    <div className="w-10 h-10 rounded-lg bg-white text-[#00236f] flex items-center justify-center shadow-xs">
+                                                        <span className="material-symbols-outlined text-[20px]">
+                                                            timer
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex flex-col">
+                                                        <span className="text-[11px] text-[#515f74] uppercase font-semibold">
+                                                            Thời lượng làm bài
+                                                        </span>
+                                                        <span className="text-sm font-bold text-[#00236f] mt-0.5">
+                                                            {duration ? `${duration} phút` : "Chưa xác định"}
+                                                        </span>
+                                                    </div>
+                                                </div>
                                             </div>
-                                        </div>
-                                    </div>
-                                </div>
 
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
-                                    <div className="bg-[#eff4ff] rounded-xl p-4 flex flex-col justify-between">
-                                        <div className="flex items-center justify-between mb-1">
-                                            <span className="text-xs text-[#515f74] uppercase font-semibold">
-                                                Tỷ lệ SV đang làm bài
-                                            </span>
-                                            <span className="text-sm font-bold text-[#00311f]">100%</span>
-                                        </div>
-                                        <div className="w-full bg-[#d3e4fe] rounded-full h-2.5 overflow-hidden my-1">
-                                            <div className="bg-[#004a31] h-full rounded-full transition-all duration-500" style={{ width: "100%" }}></div>
-                                        </div>
-                                        <div className="flex items-center justify-between text-xs text-[#515f74] mt-1">
-                                            <span>Đã kết nối: <strong className="text-[#0b1c30]">50 / 50 SV</strong></span>
-                                            <span className="text-[#00311f] font-medium">Đủ chỉ tiêu sĩ số</span>
-                                        </div>
-                                    </div>
+                                            {/* Action Strip */}
+                                            <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-slate-100">
+                                                <div className="flex items-center gap-1.5 text-[#515f74] text-xs">
+                                                    <span className="material-symbols-outlined text-[16px] text-green-700">
+                                                        verified
+                                                    </span>
+                                                    <span>
+                                                        Khảo thí bảo mật • Tự động lưu bài &amp; Quét AI Check
+                                                    </span>
+                                                </div>
 
-                                    <div className="bg-[#eff4ff] rounded-xl p-4 flex items-center justify-between">
-                                        <div className="flex flex-col">
-                                            <span className="text-xs text-[#515f74] uppercase font-semibold">
-                                                Số lượt giải mã testcase
-                                            </span>
-                                            <span className="font-['Plus_Jakarta_Sans'] text-xl font-bold text-[#00236f] mt-0.5">
-                                                142 lần
-                                            </span>
-                                            <span className="text-[12px] text-[#515f74]">Hệ thống sandbox chấm biên dịch</span>
-                                        </div>
-                                        <svg className="w-20 h-10 text-[#1e3a8a]" fill="none" viewBox="0 0 80 40">
-                                            <path
-                                                d="M0 35 L20 20 L40 28 L60 10 L75 8"
-                                                stroke="currentColor"
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                                strokeWidth="2.5"
-                                            />
-                                            <circle className="fill-[#00236f]" cx="75" cy="8" r="3.5" />
-                                        </svg>
-                                    </div>
-
-                                    <div className="bg-[#eff4ff] rounded-xl p-4 flex items-center gap-4">
-                                        <div className="w-12 h-12 rounded-xl bg-[#d5e3fd] text-[#57657b] flex items-center justify-center flex-shrink-0">
-                                            <span className="material-symbols-outlined text-[26px]">terminal</span>
-                                        </div>
-                                        <div className="flex flex-col">
-                                            <span className="text-xs text-[#515f74] uppercase font-semibold">
-                                                Công cụ phòng thi
-                                            </span>
-                                            <span className="text-sm font-bold text-[#0b1c30]">
-                                                Chống Gian Lận Tab-switch
-                                            </span>
-                                            <span className="text-[12px] text-[#515f74]">Tự động cảnh báo rời cửa sổ</span>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-                                    <div className="flex items-center gap-1 text-[#515f74] text-xs font-semibold">
-                                        <span className="material-symbols-outlined text-[16px] text-[#00311f]">
-                                            check_circle
-                                        </span>
-                                        <span>Chấm mã nguồn tự động qua Sandbox Docker độc lập</span>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        <button
-                                            className="px-4 py-2 rounded-xl bg-[#dce9ff] hover:bg-[#d3e4fe] text-[#0b1c30] text-sm font-semibold transition-colors flex items-center gap-1.5"
-                                            type="button"
-                                        >
-                                            <span className="material-symbols-outlined text-[18px]">visibility</span>
-                                            <span>Xem chi tiết</span>
-                                        </button>
-                                        <a
-                                            className="px-6 py-2 rounded-xl bg-[#00236f] text-white hover:bg-[#1e3a8a] text-sm font-semibold shadow-sm transition-all flex items-center gap-1.5"
-                                            href="#"
-                                        >
-                                            <span className="material-symbols-outlined text-[18px]">
-                                                desktop_windows
-                                            </span>
-                                            <span>Vào giám sát trực tuyến</span>
-                                        </a>
-                                    </div>
-                                </div>
-                            </article>
-
-                            {/* CARD 3: DB102 */}
-                            <article className="relative bg-white rounded-2xl p-6 shadow-sm hover:shadow-md transition-shadow flex flex-col gap-4 overflow-hidden">
-                                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-                                    <div className="flex flex-col">
-                                        <div className="flex flex-wrap items-center gap-2 mb-1">
-                                            <span className="px-2.5 py-0.5 rounded-full bg-[#d5e3fd] text-[#57657b] text-xs font-bold tracking-wide">
-                                                DB102 - CHÍNH QUY
-                                            </span>
-                                            <span className="px-2 py-0.5 rounded-full bg-[#e5eeff] text-[#515f74] text-xs">
-                                                Thiết kế Hệ Cơ Sở Dữ Liệu &amp; Tối Ưu Truy Vấn SQL
-                                            </span>
-                                            <span className="px-2 py-0.5 rounded-full bg-[#e5eeff] text-[#515f74] text-xs flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[14px]">vpn_key</span> Khóa bảo mật: Đã kích hoạt
-                                            </span>
-                                        </div>
-                                        <h2 className="font-['Plus_Jakarta_Sans'] text-xl font-bold text-[#0b1c30] hover:text-[#00236f] transition-colors cursor-pointer">
-                                            Cơ Sở Dữ Liệu &amp; Hệ Quản Trị CSDL (Relational Database Management Systems)
-                                        </h2>
-                                        <div className="flex items-center gap-4 text-[#515f74] text-sm mt-1">
-                                            <span className="flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[16px] text-[#757682]">
-                                                    meeting_room
-                                                </span>{" "}
-                                                Phòng: <strong>HỘI TRƯỜNG D201</strong>
-                                            </span>
-                                            <span className="flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[16px] text-[#757682]">
-                                                    calendar_today
-                                                </span>{" "}
-                                                Ngày 24/10/2024
-                                            </span>
-                                            <span className="flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[16px] text-[#757682]">
-                                                    schedule
-                                                </span>{" "}
-                                                Ca thi: 14:00 – 15:30 (90 phút)
-                                            </span>
-                                        </div>
-                                    </div>
-
-                                    <div className="flex flex-row lg:flex-col items-end justify-between gap-2 flex-shrink-0">
-                                        <div className="flex items-center gap-1 px-3 py-1 rounded-full bg-[#dce9ff] text-[#00236f] text-xs font-bold">
-                                            <span className="material-symbols-outlined text-[16px] text-[#00236f]">
-                                                schedule
-                                            </span>
-                                            <span>Chờ mở ca thi • Đã duyệt đề</span>
-                                        </div>
-                                        <div className="flex items-center gap-2 bg-[#eff4ff] px-4 py-1.5 rounded-xl text-[#515f74]">
-                                            <span className="material-symbols-outlined text-[18px]">hourglass_top</span>
-                                            <div className="flex flex-col text-right">
-                                                <span className="text-[10px] uppercase font-semibold leading-none">
-                                                    Dự kiến mở đề
-                                                </span>
-                                                <span className="font-['Plus_Jakarta_Sans'] text-lg font-bold text-[#0b1c30] leading-tight">
-                                                    Mở sau 04h 30m
-                                                </span>
+                                                <div className="flex items-center gap-2">
+                                                    <Link
+                                                        href={`/pages/teacher/dashboard/exam/receiveExam?examId=${exam.examId}`}
+                                                        className="px-5 py-2.5 rounded-xl bg-[#00236f] hover:bg-[#1e3a8a] text-white text-sm font-semibold shadow-xs transition-all flex items-center gap-2"
+                                                    >
+                                                        <span className="material-symbols-outlined text-[18px]">
+                                                            visibility
+                                                        </span>
+                                                        <span>Xem danh sách nộp bài</span>
+                                                    </Link>
+                                                </div>
                                             </div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div className="bg-[#eff4ff] rounded-xl p-4 flex flex-col md:flex-row items-center justify-between gap-4">
-                                    <div className="flex items-center gap-4">
-                                        <div className="w-10 h-10 rounded-xl bg-[#e5eeff] flex items-center justify-center text-[#515f74]">
-                                            <span className="material-symbols-outlined text-[22px]">approval</span>
-                                        </div>
-                                        <div className="flex flex-col">
-                                            <span className="text-sm font-semibold text-[#0b1c30]">
-                                                Đề thi đã được Trưởng Khoa duyệt &amp; Ký số bảo mật
-                                            </span>
-                                            <span className="text-xs text-[#515f74]">
-                                                Dung lượng gói đề thi: 4.8MB (kèm 01 file dataset .sql thực hành)
-                                            </span>
-                                        </div>
-                                    </div>
-                                    <div className="flex items-center gap-6 text-[#515f74] text-xs font-semibold">
-                                        <div>
-                                            Dự thi: <strong className="text-[#0b1c30]">75 Sinh viên</strong>
-                                        </div>
-                                        <div className="w-px h-4 bg-[#c5c5d3]"></div>
-                                        <div>
-                                            Giám thị 1: <strong className="text-[#0b1c30]">TS. Mai Quang</strong>
-                                        </div>
-                                        <div className="w-px h-4 bg-[#c5c5d3]"></div>
-                                        <div>
-                                            Giám thị 2: <strong className="text-[#0b1c30]">ThS. Hoàng Yến</strong>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div className="flex items-center justify-between gap-4 pt-1">
-                                    <span className="text-xs text-[#515f74]">
-                                        Mã ca thi nội bộ: <code className="font-mono text-[#0b1c30]">EXAM-2024-DB102-Q1</code>
-                                    </span>
-                                    <div className="flex items-center gap-2">
-                                        <button
-                                            className="px-4 py-2 rounded-xl bg-[#dce9ff] hover:bg-[#d3e4fe] text-[#0b1c30] text-sm font-semibold transition-colors flex items-center gap-1.5"
-                                            type="button"
-                                        >
-                                            <span className="material-symbols-outlined text-[18px]">preview</span>
-                                            <span>Xem trước đề thi</span>
-                                        </button>
-                                        <button
-                                            className="px-4 py-2 rounded-xl bg-[#dce9ff] hover:bg-[#d3e4fe] text-[#0b1c30] text-sm font-semibold transition-colors flex items-center gap-1.5"
-                                            type="button"
-                                        >
-                                            <span className="material-symbols-outlined text-[18px]">key</span>
-                                            <span>Quản lý mã đề &amp; Passcode</span>
-                                        </button>
-                                    </div>
-                                </div>
-                            </article>
-
-                            {/* CARD 4: PHI102 */}
-                            <article className="relative bg-white rounded-2xl p-6 shadow-sm flex flex-col gap-4 overflow-hidden opacity-90 hover:opacity-100 transition-opacity">
-                                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-                                    <div className="flex flex-col">
-                                        <div className="flex flex-wrap items-center gap-2 mb-1">
-                                            <span className="px-2.5 py-0.5 rounded-full bg-[#d3e4fe] text-[#515f74] text-xs font-bold tracking-wide">
-                                                PHI102 - TOÀN TRƯỜNG
-                                            </span>
-                                            <span className="px-2 py-0.5 rounded-full bg-[#e5eeff] text-[#515f74] text-xs">
-                                                Tự Luận Nghiên Cứu Chuyên Sâu &amp; Phản Biện Triết Học
-                                            </span>
-                                        </div>
-                                        <h2 className="font-['Plus_Jakarta_Sans'] text-xl font-bold text-[#0b1c30] hover:text-[#00236f] transition-colors cursor-pointer">
-                                            Triết Học Mác - Lênin &amp; Phương Pháp Luận Nghiên Cứu Khoa Học
-                                        </h2>
-                                        <div className="flex items-center gap-4 text-[#515f74] text-sm mt-1">
-                                            <span className="flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[16px] text-[#757682]">
-                                                    meeting_room
-                                                </span>{" "}
-                                                Phòng: <strong>ONLINE EXAM HALL A</strong>
-                                            </span>
-                                            <span className="flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[16px] text-[#757682]">
-                                                    calendar_today
-                                                </span>{" "}
-                                                Ngày 22/10/2024
-                                            </span>
-                                            <span className="flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[16px] text-[#757682]">
-                                                    schedule
-                                                </span>{" "}
-                                                Ca thi: 13:30 – 15:00 (90 phút)
-                                            </span>
-                                        </div>
-                                    </div>
-
-                                    <div className="flex flex-row lg:flex-col items-end justify-between gap-2 flex-shrink-0">
-                                        <div className="flex items-center gap-1 px-3 py-1 rounded-full bg-[#e5eeff] text-[#515f74] text-xs font-semibold">
-                                            <span className="material-symbols-outlined text-[16px]">task_alt</span>
-                                            <span>Đã kết thúc • Thu bài 100%</span>
-                                        </div>
-                                        <div className="flex items-center gap-2 bg-[#eff4ff] px-4 py-1.5 rounded-xl text-[#515f74]">
-                                            <span className="material-symbols-outlined text-[18px]">history</span>
-                                            <div className="flex flex-col text-right">
-                                                <span className="text-[10px] uppercase font-semibold leading-none">
-                                                    Trạng thái thời gian
-                                                </span>
-                                                <span className="font-['Plus_Jakarta_Sans'] text-lg font-bold text-[#757682] leading-tight">
-                                                    00:00:00
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div className="grid grid-cols-1 md:grid-cols-4 gap-2 pt-1">
-                                    <div className="bg-[#eff4ff] p-2 rounded-xl flex flex-col">
-                                        <span className="text-xs text-[#515f74] uppercase">Tổng bài thi thu</span>
-                                        <span className="font-['Plus_Jakarta_Sans'] text-lg font-bold text-[#0b1c30]">
-                                            60 / 60 <span className="text-xs text-[#00311f]">(100%)</span>
-                                        </span>
-                                    </div>
-                                    <div className="bg-[#eff4ff] p-2 rounded-xl flex flex-col">
-                                        <span className="text-xs text-[#515f74] uppercase">Trạng thái chấm điểm</span>
-                                        <span className="font-['Plus_Jakarta_Sans'] text-lg font-bold text-[#00236f]">
-                                            Chờ chấm vòng 1
-                                        </span>
-                                    </div>
-                                    <div className="bg-[#eff4ff] p-2 rounded-xl flex flex-col">
-                                        <span className="text-xs text-[#515f74] uppercase">
-                                            Kiểm tra đạo văn (AI/Turnitin)
-                                        </span>
-                                        <span className="font-['Plus_Jakarta_Sans'] text-lg font-bold text-[#0b1c30]">
-                                            Trung bình 6.4%
-                                        </span>
-                                    </div>
-                                    <div className="bg-[#eff4ff] p-2 rounded-xl flex flex-col">
-                                        <span className="text-xs text-[#515f74] uppercase">Biên bản vi phạm</span>
-                                        <span className="font-['Plus_Jakarta_Sans'] text-lg font-bold text-[#515f74]">
-                                            00 biên bản
-                                        </span>
-                                    </div>
-                                </div>
-
-                                <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-                                    <span className="text-xs text-[#515f74]">
-                                        Đã đóng cổng nộp bài lúc 15:00:02 GMT+7
-                                    </span>
-                                    <div className="flex items-center gap-2">
-                                        <button
-                                            className="px-4 py-2 rounded-xl bg-[#dce9ff] hover:bg-[#d3e4fe] text-[#0b1c30] text-sm font-semibold transition-colors flex items-center gap-1.5"
-                                            type="button"
-                                        >
-                                            <span className="material-symbols-outlined text-[18px]">table_chart</span>
-                                            <span>Báo cáo khảo thí (PDF/Excel)</span>
-                                        </button>
-                                        <a
-                                            className="px-4 py-2 rounded-xl bg-[#1e3a8a] text-white hover:bg-[#00236f] text-sm font-semibold transition-colors flex items-center gap-1.5"
-                                            href="#"
-                                        >
-                                            <span className="material-symbols-outlined text-[18px]">rate_review</span>
-                                            <span>Mở bàn chấm thi</span>
-                                        </a>
-                                    </div>
-                                </div>
-                            </article>
-
-                            {/* CARD 5: SE304 */}
-                            <article className="relative bg-white rounded-2xl p-6 shadow-sm flex flex-col gap-4 overflow-hidden border border-dashed border-[#c5c5d3]">
-                                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-                                    <div className="flex flex-col">
-                                        <div className="flex flex-wrap items-center gap-2 mb-1">
-                                            <span className="px-2.5 py-0.5 rounded-full bg-[#dce9ff] text-[#515f74] text-xs font-bold tracking-wide">
-                                                SE304 - CHUYÊN NGÀNH
-                                            </span>
-                                            <span className="px-2 py-0.5 rounded-full bg-[#e5eeff] text-[#515f74] text-xs">
-                                                Thiết Kế Kiến Trúc Phần Mềm &amp; Phân Tích Ca Lâm Sàng Hệ Thống
-                                            </span>
-                                        </div>
-                                        <h2 className="font-['Plus_Jakarta_Sans'] text-xl font-bold text-[#515f74] hover:text-[#00236f] transition-colors cursor-pointer">
-                                            Thiết Kế Kiến Trúc Phần Mềm Phân Tán (Microservices &amp; Cloud Architecture)
-                                        </h2>
-                                        <div className="flex items-center gap-4 text-[#515f74] text-sm mt-1">
-                                            <span className="flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[16px] text-[#757682]">
-                                                    edit_note
-                                                </span>{" "}
-                                                Tạo lần cuối: 23/10/2024 lúc 16:40
-                                            </span>
-                                            <span className="flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[16px] text-[#757682]">
-                                                    timer
-                                                </span>{" "}
-                                                Thời lượng dự kiến: 120 phút
-                                            </span>
-                                        </div>
-                                    </div>
-
-                                    <div className="flex flex-row lg:flex-col items-end justify-between gap-2 flex-shrink-0">
-                                        <div className="flex items-center gap-1 px-3 py-1 rounded-full bg-[#e5eeff] text-[#757682] text-xs font-semibold">
-                                            <span className="material-symbols-outlined text-[16px]">draw</span>
-                                            <span>Bản nháp • Chưa xuất bản</span>
-                                        </div>
-                                        <span className="text-xs text-[#757682]">Chưa cấp mã phòng</span>
-                                    </div>
-                                </div>
-
-                                <p className="text-base text-[#515f74] bg-[#eff4ff] p-4 rounded-xl">
-                                    Bản đề thi đang được soạn thảo dở dang. Hiện có 03 câu hỏi tự luận phân tích sơ đồ C4 Model và bài toán cân bằng tải hệ thống. Đề chưa gửi phê duyệt lên Hội đồng Khảo thí.
-                                </p>
-
-                                <div className="flex items-center justify-between gap-4 pt-1">
-                                    <span className="text-xs text-[#515f74]">Phiên bản nháp: v0.4 (Autosaved)</span>
-                                    <div className="flex items-center gap-2">
-                                        <button
-                                            className="px-4 py-2 rounded-xl bg-[#ffdad6] text-[#93000a] hover:bg-[#ba1a1a] hover:text-white text-sm font-semibold transition-colors flex items-center gap-1"
-                                            type="button"
-                                        >
-                                            <span className="material-symbols-outlined text-[18px]">delete</span>
-                                            <span>Hủy đề</span>
-                                        </button>
-                                        <a
-                                            className="px-6 py-2 rounded-xl bg-[#00236f] text-white hover:bg-[#1e3a8a] text-sm font-semibold shadow-sm transition-all flex items-center gap-1.5"
-                                            href="#"
-                                        >
-                                            <span className="material-symbols-outlined text-[18px]">edit_document</span>
-                                            <span>Tiếp tục chỉnh sửa</span>
-                                        </a>
-                                    </div>
-                                </div>
-                            </article>
-                        </div>
-
-                        {/* Pagination Bottom Bar */}
-                        <section className="w-full bg-white rounded-xl p-4 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4 mt-2">
-                            <span className="text-sm text-[#515f74]">
-                                Hiển thị <strong>1 – 5</strong> trong tổng số <strong>14</strong> bài thi đã tạo (Học
-                                kỳ I 2024-2025)
-                            </span>
-                            <div className="flex items-center gap-1">
-                                <button
-                                    className="p-2 rounded-lg text-[#c5c5d3] cursor-not-allowed"
-                                    disabled
-                                    type="button"
-                                >
-                                    <span className="material-symbols-outlined text-[20px]">chevron_left</span>
-                                </button>
-                                <button
-                                    className="w-8 h-8 rounded-lg bg-[#1e3a8a] text-white text-xs font-bold"
-                                    type="button"
-                                >
-                                    1
-                                </button>
-                                <button
-                                    className="w-8 h-8 rounded-lg text-[#515f74] hover:bg-[#e5eeff] hover:text-[#0b1c30] text-xs font-semibold"
-                                    type="button"
-                                >
-                                    2
-                                </button>
-                                <button
-                                    className="w-8 h-8 rounded-lg text-[#515f74] hover:bg-[#e5eeff] hover:text-[#0b1c30] text-xs font-semibold"
-                                    type="button"
-                                >
-                                    3
-                                </button>
-                                <button
-                                    className="p-2 rounded-lg text-[#515f74] hover:bg-[#e5eeff] hover:text-[#0b1c30]"
-                                    type="button"
-                                >
-                                    <span className="material-symbols-outlined text-[20px]">chevron_right</span>
-                                </button>
+                                        </article>
+                                    );
+                                })}
                             </div>
-                        </section>
+                        )}
+
+                        {/* Footer Pagination & Counter */}
+                        {!isLoading && !error && filteredExams.length > 0 && (
+                            <section className="w-full bg-white rounded-xl p-4 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4 mt-2 border border-slate-100">
+                                <span className="text-sm text-[#515f74]">
+                                    Hiển thị <strong>{filteredExams.length}</strong> bài thi trong tổng số{" "}
+                                    <strong>{exams.length}</strong> bài thi đã tạo
+                                </span>
+                                <div className="text-xs text-[#757682]">
+                                    Cập nhật gần nhất: {new Date().toLocaleTimeString("vi-VN")}
+                                </div>
+                            </section>
+                        )}
                     </div>
                 </main>
 
                 {/* Footer */}
-                <footer className="w-full bg-white shadow-[0_-1px_6px_rgba(0,0,0,0.03)] py-4 px-6">
-                    <div className="flex flex-col md:flex-row items-center justify-between gap-4 text-[#515f74] text-sm">
+                <footer className="w-full bg-white shadow-[0_-1px_6px_rgba(0,0,0,0.03)] py-4 px-6 border-t border-slate-100">
+                    <div className="flex flex-col md:flex-row items-center justify-between gap-4 text-[#515f74] text-sm max-w-7xl mx-auto">
                         <div>
                             <span>
-                                © 2025 Hội Đồng Khảo Thí &amp; Đảm Bảo Chất Lượng Giáo Dục. Hotline:{" "}
-                                <strong className="text-[#0b1c30] font-semibold">1900 6886</strong>
+                                © 2025 AICheck - Hệ Thống Khảo Thí &amp; Giám Sát Trực Tuyến.
                             </span>
                         </div>
-                        <div className="flex items-center gap-4 text-xs font-semibold"></div>
+                        <div className="flex items-center gap-4 text-xs font-semibold">
+                            <span className="text-[#00236f]">Hội đồng Khảo thí &amp; Đảm bảo chất lượng</span>
+                        </div>
                     </div>
                 </footer>
+
+                {/* Floating Feedback Toast */}
+                {actionToast && (
+                    <div
+                        className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl shadow-xl border text-sm font-semibold transition-all duration-300 ${
+                            actionToast.type === "success"
+                                ? "bg-[#00236f] text-white border-blue-400/30"
+                                : "bg-red-800 text-white border-red-500/40"
+                        }`}
+                    >
+                        <span
+                            className={`material-symbols-outlined text-[20px] ${
+                                actionToast.type === "success"
+                                    ? "text-[#4edea3]"
+                                    : "text-red-200"
+                            }`}
+                        >
+                            {actionToast.type === "success" ? "check_circle" : "error"}
+                        </span>
+                        <span className="max-w-xs">{actionToast.message}</span>
+                        <button
+                            type="button"
+                            onClick={() => setActionToast(null)}
+                            className="p-1 rounded-lg hover:bg-white/20 transition-colors ml-1"
+                        >
+                            <span className="material-symbols-outlined text-[16px]">close</span>
+                        </button>
+                    </div>
+                )}
             </div>
         </div>
     );

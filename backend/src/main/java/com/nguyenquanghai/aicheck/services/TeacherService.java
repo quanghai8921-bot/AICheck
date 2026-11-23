@@ -3,6 +3,7 @@ package com.nguyenquanghai.aicheck.services;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -12,10 +13,12 @@ import com.nguyenquanghai.aicheck.common.enums.ExamStatus;
 import com.nguyenquanghai.aicheck.common.enums.ExamType;
 import com.nguyenquanghai.aicheck.common.utils.SecurityUtils;
 import com.nguyenquanghai.aicheck.dto.request.teacher.CreateExamRequest;
+import com.nguyenquanghai.aicheck.dto.request.teacher.UpdateStatusExamRequest;
 import com.nguyenquanghai.aicheck.dto.response.teacher.ListBankQuestionResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.CreateExamResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.HistoryCreateExamResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.TeacherProfileResponse;
+import com.nguyenquanghai.aicheck.dto.response.teacher.UpdateStatusExamResponse;
 import com.nguyenquanghai.aicheck.entity.BankQuestion;
 import com.nguyenquanghai.aicheck.entity.Exam;
 import com.nguyenquanghai.aicheck.entity.Subject;
@@ -115,6 +118,40 @@ public class TeacherService {
             throw new EntityNotFoundException("Teacher profile not found");
         }
         return profile;
+    }
+
+    @Transactional(readOnly = true)
+    public List<HistoryCreateExamResponse> getHistoryCreateExam() {
+        UUID currentTeacherId = SecurityUtils.getCurrentUserId();
+        return examRepository.findExamCreateByTeacherCode(currentTeacherId);
+    }
+
+    public UpdateStatusExamResponse UpdateStatusExam(UUID examId, UpdateStatusExamRequest request) {
+        Optional<Exam> optionalExam = examRepository.findById(examId);
+        if (optionalExam.isEmpty()) {
+            throw new EntityNotFoundException("ExamId not found");
+        }
+
+        if (request.getStatus() == null) {
+            throw new IllegalArgumentException("Status must not be null");
+        }
+
+        String statusStr = request.getStatus().trim().toUpperCase();
+        if (statusStr.equals(ExamStatus.OPEN.name())
+                || statusStr.equals(ExamStatus.PREPARE.name())
+                || statusStr.equals(ExamStatus.CLOSED.name())) {
+            Exam exam = optionalExam.get();
+            exam.setStatus(statusStr);
+
+            examRepository.save(exam);
+        } else {
+            throw new IllegalArgumentException("Status not valid");
+        }
+
+        return UpdateStatusExamResponse.builder()
+                .examId(examId)
+                .message("Cập nhật trạng thái thành công")
+                .build();
     }
 
 }

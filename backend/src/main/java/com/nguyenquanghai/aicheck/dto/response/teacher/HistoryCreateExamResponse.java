@@ -20,6 +20,6 @@ public class HistoryCreateExamResponse {
     private String status;
     private String passcode;
     private UUID questionId;
-    private String subjectId;
-    private String message;
+    private String content;
+    private String subjectCode;
 }

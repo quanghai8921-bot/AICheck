@@ -292,22 +292,14 @@ paths:
         '404':
           description: Không tìm thấy Môn học, Câu hỏi hoặc Giảng viên
 
-  /api/v1/teacher/exams:
+  /api/v1/teacher/history/create-exam:
     get:
       tags:
         - Teacher - Exam
       summary: Giáo viên xem lịch sử các bài kiểm tra đã tạo
-      description: Lấy danh sách toàn bộ các bài kiểm tra do giáo viên đang đăng nhập khởi tạo. ID giáo viên được trích xuất tự động từ Access Token.
+      description: Lấy danh sách toàn bộ các bài kiểm tra do giáo viên đang đăng nhập khởi tạo (xác định từ Access Token, không cần truyền tham số).
       security:
         - BearerAuth: []
-      parameters:
-        - name: status
-          in: query
-          required: false
-          description: Lọc theo trạng thái kỳ thi (OPEN, UPCOMING, CLOSED)
-          schema:
-            type: string
-            example: "OPEN"
       responses:
         '200':
           description: Lấy danh sách bài kiểm tra đã tạo thành công
@@ -316,11 +308,50 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/TeacherExamItemResponse'
+                  $ref: '#/components/schemas/HistoryCreateExamResponse'
         '401':
           description: Chưa đăng nhập hoặc Token hết hạn
         '403':
           description: Không có quyền truy cập (Chỉ dành cho Giảng viên)
+
+  /api/v1/teacher/history/create-exam/{examId}:
+    patch:
+      tags:
+        - Teacher - Exam
+      summary: Cập nhật trạng thái bài kiểm tra
+      description: Giáo viên cập nhật trạng thái của bài kiểm tra (ví dụ OPEN, UPCOMING, CLOSED) theo ID kỳ thi.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: examId
+          in: path
+          required: true
+          description: ID của bài kiểm tra cần cập nhật trạng thái (UUID)
+          schema:
+            type: string
+            format: uuid
+            example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateStatusExamRequest'
+      responses:
+        '200':
+          description: Cập nhật trạng thái bài kiểm tra thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateStatusExamResponse'
+        '400':
+          description: Dữ liệu gửi lên không hợp lệ (ví dụ thiếu status)
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập
+        '404':
+          description: Không tìm thấy bài kiểm tra (ExamId not found)
 
   /api/v1/teacher/exams/{examId}:
     get:
@@ -792,48 +823,88 @@ components:
           description: Thông báo kết quả
 
     # 15. Bài kiểm tra trong danh sách lịch sử của Giáo viên
-    TeacherExamItemResponse:
+    HistoryCreateExamResponse:
       type: object
       properties:
         examId:
           type: string
           format: uuid
           example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+          description: ID của bài kiểm tra
         title:
           type: string
           example: "Kiểm tra giữa kỳ - Lớp CS201"
-        subjectCode:
-          type: string
-          example: "CS201"
-        subjectName:
-          type: string
-          example: "Cấu Trúc Dữ Liệu & Giải Thuật Ứng Dụng"
-        type:
-          type: string
-          example: "Tự luận viết học thuật"
+          description: Tiêu đề bài kiểm tra
         startAt:
           type: string
           format: date-time
           example: "2024-10-18T09:00:00"
+          description: Thời gian bắt đầu mở ca thi
         endAt:
           type: string
           format: date-time
           example: "2024-10-18T10:30:00"
-        passcode:
+          description: Thời gian kết thúc ca thi
+        createdBy:
           type: string
-          example: "ENG882"
-        status:
-          type: string
-          example: "OPEN"
-          description: Trạng thái (OPEN, UPCOMING, CLOSED)
-        totalSubmissions:
-          type: integer
-          example: 45
-          description: Số lượng sinh viên đã nộp bài
+          format: uuid
+          example: "4fa85f64-5717-4562-b3fc-2c963f66afa6"
+          description: ID của giảng viên tạo bài kiểm tra
         createdAt:
           type: string
           format: date-time
           example: "2024-10-15T08:30:00"
+          description: Thời điểm tạo bài kiểm tra
+        type:
+          type: string
+          example: "EXAM"
+          description: Hình thức thi (QUIZ, EXAM, HOMEWORK)
+        status:
+          type: string
+          example: "OPEN"
+          description: Trạng thái kỳ thi (OPEN, UPCOMING, CLOSED)
+        passcode:
+          type: string
+          example: "ENG882"
+          description: Mã passcode vào phòng thi
+        questionId:
+          type: string
+          format: uuid
+          example: "d3b07384-d113-4f44-96f7-bca888d3a111"
+          description: ID câu hỏi trong ngân hàng câu hỏi (UUID)
+        content:
+          type: string
+          example: "Phân tích độ phức tạp thuật toán QuickSort trong trường hợp xấu nhất."
+          description: Nội dung câu hỏi tự luận trong ngân hàng câu hỏi
+        subjectCode:
+          type: string
+          example: "CS201"
+          description: Mã môn học (ví dụ CS201, ENG302)
+
+    # 15.1. Yêu cầu cập nhật trạng thái bài kiểm tra
+    UpdateStatusExamRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          example: "CLOSED"
+          description: Trạng thái mới của kỳ thi (OPEN, UPCOMING, CLOSED)
+
+    # 15.2. Phản hồi cập nhật trạng thái bài kiểm tra
+    UpdateStatusExamResponse:
+      type: object
+      properties:
+        examId:
+          type: string
+          format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+          description: ID của bài kiểm tra
+        message:
+          type: string
+          example: "Cập nhật trạng thái thành công"
+          description: Thông báo kết quả
 
     # 16. Chi tiết bài kiểm tra theo ID kỳ thi (Dành cho Giáo viên)
     TeacherExamDetailResponse:

@@ -21,6 +21,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/student")
 @RequiredArgsConstructor
+@PreAuthorize("hasRole('STUDENT')")
 public class StudentController {
 
     private final StudentService studentService;
@@ -30,21 +31,18 @@ public class StudentController {
      * sessions)
      */
     @GetMapping("/exams")
-    @PreAuthorize("hasRole('STUDENT')")
     public ResponseEntity<List<ListExamResponse>> getExams() {
         List<ListExamResponse> exams = studentService.getActiveOrPrepareExam();
         return ResponseEntity.ok(exams);
     }
 
     @GetMapping("/history")
-    @PreAuthorize("hasRole('STUDENT')")
     public ResponseEntity<List<HistoryExamResponse>> getHistory() {
         List<HistoryExamResponse> history = studentService.getHistoryExam();
         return ResponseEntity.ok(history);
     }
 
     @PostMapping("/exams/{examId}/join")
-    @PreAuthorize("hasRole('STUDENT')")
     public ResponseEntity<VerifyPasscodeResponse> verifyPasscode(
             @PathVariable UUID examId,
             @Valid @RequestBody VerifyPasscodeRequest request) {
@@ -59,7 +57,6 @@ public class StudentController {
 
     // What questions were on that exam?
     @GetMapping("/exams/{examId}/questions")
-    @PreAuthorize("hasRole('STUDENT')")
     public ResponseEntity<QuestionResponse> getListQuestion(
             @PathVariable UUID examId) {
         QuestionResponse listQuestion = studentService.getListQuestion(examId);
@@ -68,7 +65,6 @@ public class StudentController {
 
     // Sinh viên nộp bài thi
     @PostMapping("/exams/{examId}/submit")
-    @PreAuthorize("hasRole('STUDENT')")
     public ResponseEntity<SubmitExamResponse> submitExam(
             @PathVariable UUID examId,
             @RequestBody @Valid SubmitExamRequest request) {

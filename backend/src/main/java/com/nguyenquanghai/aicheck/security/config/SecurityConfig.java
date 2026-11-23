@@ -158,6 +158,7 @@ public class SecurityConfig {
         methods.add("GET");
         methods.add("POST");
         methods.add("PUT");
+        methods.add("PATCH");
         methods.add("DELETE");
         methods.add("OPTIONS");
         config.setAllowedMethods(methods);

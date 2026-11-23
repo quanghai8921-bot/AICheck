@@ -32,6 +32,31 @@ export interface CreateExamResponse {
   message: string;
 }
 
+export interface HistoryCreateExamResponse {
+  examId: string;
+  title: string;
+  startAt: string;
+  endAt: string;
+  createdBy: string;
+  createdAt: string;
+  type: ExamType | string;
+  status: string;
+  passcode: string;
+  questionId: string;
+  content: string;
+  subjectCode: string;
+  message?: string;
+}
+
+export interface UpdateStatusExamRequest {
+  status: 'OPEN' | 'PREPARE' | 'CLOSED' | string;
+}
+
+export interface UpdateStatusExamResponse {
+  examId: string;
+  message: string;
+}
+
 async function throwApiError(response: Response, fallback: string): Promise<never> {
   const errorData = await response.json().catch(() => null);
   throw new Error(errorData?.message || `${fallback} (Mã lỗi: ${response.status})`);
@@ -78,6 +103,40 @@ export async function createExam(payload: CreateExamRequest): Promise<CreateExam
 
   if (!response.ok) {
     await throwApiError(response, 'Tạo bài thi thất bại');
+  }
+
+  return response.json();
+}
+
+/**
+ * Lấy danh sách lịch sử bài kiểm tra đã tạo của giảng viên
+ */
+export async function getHistoryCreateExam(): Promise<HistoryCreateExamResponse[]> {
+  const response = await fetchWithAuth('/api/v1/teacher/history/create-exam', {
+    method: 'GET',
+  });
+
+  if (!response.ok) {
+    await throwApiError(response, 'Không thể tải lịch sử bài kiểm tra đã tạo');
+  }
+
+  return response.json();
+}
+
+/**
+ * Cập nhật trạng thái bài kiểm tra (OPEN, PREPARE, CLOSED)
+ */
+export async function updateStatusExam(
+  examId: string,
+  payload: UpdateStatusExamRequest
+): Promise<UpdateStatusExamResponse> {
+  const response = await fetchWithAuth(`/api/v1/teacher/history/create-exam/${examId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    await throwApiError(response, 'Cập nhật trạng thái bài kiểm tra thất bại');
   }
 
   return response.json();

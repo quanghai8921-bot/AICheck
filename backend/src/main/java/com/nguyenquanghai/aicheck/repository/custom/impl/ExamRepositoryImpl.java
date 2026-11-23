@@ -29,7 +29,7 @@ public class ExamRepositoryImpl implements ExamRepositoryCustom {
 
         // Which tests did that teacher create history for?
         @Override
-        public List<HistoryCreateExamResponse> findExamCreateByTeacherCode(UUID examId) {
+        public List<HistoryCreateExamResponse> findExamCreateByTeacherCode(UUID teacherId) {
 
                 return queryFactory
                                 .select(Projections.constructor(
@@ -38,17 +38,19 @@ public class ExamRepositoryImpl implements ExamRepositoryCustom {
                                                 exam.title,
                                                 exam.startAt,
                                                 exam.endAt,
+                                                exam.teacher.teacherId,
                                                 exam.createdAt,
-                                                exam.status,
                                                 exam.type,
+                                                exam.status,
                                                 exam.passcode,
                                                 bankQuestion.questionId,
-                                                subject.subjectId))
+                                                bankQuestion.content,
+                                                subject.subjectCode))
                                 .from(exam)
                                 .innerJoin(exam.bankQuestion, bankQuestion)
                                 .innerJoin(exam.subject, subject)
                                 .where(
-                                                exam.examId.eq(examId))
+                                                exam.teacher.teacherId.eq(teacherId))
                                 .fetch();
         }
 

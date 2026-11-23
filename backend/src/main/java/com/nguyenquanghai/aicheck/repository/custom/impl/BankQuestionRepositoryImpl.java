@@ -6,7 +6,6 @@ import org.springframework.stereotype.Repository;
 
 import com.nguyenquanghai.aicheck.dto.response.teacher.ListBankQuestionResponse;
 import com.nguyenquanghai.aicheck.entity.QBankQuestion;
-import com.nguyenquanghai.aicheck.entity.QSubject;
 import com.nguyenquanghai.aicheck.entity.QTeacher;
 import com.nguyenquanghai.aicheck.repository.custom.BankQuestionRepositoryCustom;
 import com.querydsl.core.types.Projections;

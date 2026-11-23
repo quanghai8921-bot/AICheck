@@ -10,13 +10,10 @@ import java.util.UUID;
 public class CreateExamRequest {
 
     private String title;
-    private String subjectCode;
     private LocalDateTime startAt;
     private LocalDateTime endAt;
-    private LocalDateTime createdAt;
     private String type;
-    private String status;
-    private String passcode;
     private UUID questionId;
+    private UUID subjectId;
 
 }

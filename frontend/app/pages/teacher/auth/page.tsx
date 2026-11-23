@@ -45,6 +45,25 @@ export default function LoginPage() {
                 sessionStorage.setItem("role", data.role || "TEACHER");
                 sessionStorage.setItem("teacherCode", facultyId.trim());
 
+                // Tải trước thông tin profile giảng viên ngay sau khi đăng nhập thành công
+                try {
+                    const profileRes = await fetch(`${apiUrl}/api/v1/teacher/profile-teacher`, {
+                        headers: {
+                            "Authorization": `Bearer ${data.accessToken}`,
+                            "Content-Type": "application/json",
+                        },
+                    });
+                    if (profileRes.ok) {
+                        const profileData = await profileRes.json();
+                        sessionStorage.setItem("teacherProfile", JSON.stringify(profileData));
+                        if (profileData.teacherId) sessionStorage.setItem("teacherId", profileData.teacherId);
+                        if (profileData.subjectId) sessionStorage.setItem("subjectId", profileData.subjectId);
+                        if (profileData.subjectCode) sessionStorage.setItem("subjectCode", profileData.subjectCode);
+                    }
+                } catch (profileErr) {
+                    console.error("Không thể tải trước profile giảng viên:", profileErr);
+                }
+
                 router.push('/pages/teacher/dashboard/exam/createExam');
             } else {
                 setErrorMessage(data.message || "Mã giảng viên hoặc mật khẩu không chính xác.");

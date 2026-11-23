@@ -4,7 +4,6 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
 
-import com.nguyenquanghai.aicheck.dto.response.student.CheckFirstSubmissionResponse;
 import com.nguyenquanghai.aicheck.dto.response.student.HistoryExamResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.HistoryGradedExamResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.ReceiveExamOfStudentResponse;
@@ -14,7 +13,6 @@ import com.nguyenquanghai.aicheck.entity.QReportAI;
 import com.nguyenquanghai.aicheck.entity.QStudent;
 import com.nguyenquanghai.aicheck.entity.QSubject;
 import com.nguyenquanghai.aicheck.entity.QUser;
-import com.querydsl.core.Tuple;
 import com.querydsl.core.types.Projections;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 

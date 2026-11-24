@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { getExamQuestions, submitExam } from '@/app/services/examService';
+import { exitFullscreenSafely } from '@/app/utils/fullscreen';
 
 // Cấu trúc dữ liệu cho đề bài duy nhất
 interface ExamTopic {
@@ -11,7 +12,6 @@ interface ExamTopic {
   points: number;
   targetWords: string;
   prompt: string;
-  rubrics: { label: string; score: string }[];
 }
 
 const EXAM_TOPIC: ExamTopic = {
@@ -22,12 +22,6 @@ const EXAM_TOPIC: ExamTopic = {
   targetWords: '500 - 600 từ',
   prompt:
     'Trình bày suy nghĩ của anh/chị (khoảng 500 – 600 từ) về vai trò của Trí tuệ nhân tạo (AI) trong việc hỗ trợ phương pháp tự học và phát triển tư duy phản biện của học sinh, sinh viên trong kỷ nguyên số.',
-  rubrics: [
-    { label: 'Bố cục & Cấu trúc lập luận', score: '3.0đ' },
-    { label: 'Luận điểm & Dẫn chứng thực tiễn', score: '4.0đ' },
-    { label: 'Tư duy phản biện & Đề xuất giải pháp', score: '2.0đ' },
-    { label: 'Chính tả, Ngữ pháp & Diễn đạt', score: '1.0đ' },
-  ],
 };
 
 export const DoingPage: React.FC = () => {
@@ -61,10 +55,21 @@ export const DoingPage: React.FC = () => {
   // Nội dung bài làm
   const [answer, setAnswer] = useState<string>('');
 
-  // Đồng hồ đếm ngược (84 phút 15 giây)
-  const [timeLeft, setTimeLeft] = useState<number>(84 * 60 + 15);
+  // Trạng thái các nút định dạng văn bản (Bold, Italic, Underline)
+  const [activeStyles, setActiveStyles] = useState({
+    bold: false,
+    italic: false,
+    underline: false,
+  });
+
+  // Đồng hồ đếm ngược theo thời điểm kết thúc ca thi (endAt)
+  const [examEndAt, setExamEndAt] = useState<string | null>(null);
+  const [isTimerInitialized, setIsTimerInitialized] = useState<boolean>(false);
+  const [timeLeft, setTimeLeft] = useState<number>(0);
   const editorRef = useRef<HTMLDivElement>(null);
   const isAutoSubmittedRef = useRef<boolean>(false);
+  const isComposingRef = useRef<boolean>(false);
+  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   // --- Helper giải mã JWT Token có hỗ trợ Unicode UTF-8 (Tiếng Việt) ---
   const decodeJwtPayload = (token: string) => {
@@ -117,6 +122,7 @@ export const DoingPage: React.FC = () => {
       const savedTitle = sessionStorage.getItem('currentExamTitle');
       const savedCourse = sessionStorage.getItem('currentCourseCode');
       const savedExamId = sessionStorage.getItem('currentExamId');
+      const savedEndAt = sessionStorage.getItem('currentExamEndAt');
 
       if (savedExamId) {
         setExamId(savedExamId);
@@ -129,6 +135,20 @@ export const DoingPage: React.FC = () => {
           courseCode: savedCourse || 'AICHECK',
         });
       }
+
+      // Khởi tạo thời gian làm bài thực tế theo mốc kết thúc ca thi (endAt)
+      if (savedEndAt) {
+        setExamEndAt(savedEndAt);
+        const endMs = new Date(savedEndAt).getTime();
+        if (!isNaN(endMs)) {
+          const remaining = Math.max(0, Math.floor((endMs - Date.now()) / 1000));
+          setTimeLeft(remaining);
+        }
+      } else {
+        // Fallback mặc định (60 phút) nếu truy cập trực tiếp
+        setTimeLeft(60 * 60);
+      }
+      setIsTimerInitialized(true);
 
       if (token) {
         const payload = decodeJwtPayload(token);
@@ -157,25 +177,32 @@ export const DoingPage: React.FC = () => {
     }
   }, [fetchExamQuestion]);
 
-  // 2. Đồng hồ đếm ngược
+  // 2. Đồng hồ đếm ngược theo mốc kết thúc ca thi (endAt)
   useEffect(() => {
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          return 0;
+    if (!isTimerInitialized) return;
+
+    const updateTimer = () => {
+      if (examEndAt) {
+        const endMs = new Date(examEndAt).getTime();
+        if (!isNaN(endMs)) {
+          const remaining = Math.max(0, Math.floor((endMs - Date.now()) / 1000));
+          setTimeLeft(remaining);
+          return;
         }
-        return prev - 1;
-      });
-    }, 1000);
+      }
+      setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    };
+
+    const timer = setInterval(updateTimer, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [examEndAt, isTimerInitialized]);
 
   // Format thời gian đếm ngược
   const formatTime = (seconds: number) => {
-    const h = Math.floor(seconds / 3600);
-    const m = Math.floor((seconds % 3600) / 60);
-    const s = seconds % 60;
+    const safeSec = Math.max(0, seconds);
+    const h = Math.floor(safeSec / 3600);
+    const m = Math.floor((safeSec % 3600) / 60);
+    const s = safeSec % 60;
     return `${h.toString().padStart(2, '0')}:${m
       .toString()
       .padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
@@ -187,15 +214,77 @@ export const DoingPage: React.FC = () => {
     .split('\n')
     .filter((p) => p.trim().length > 0).length;
 
-  // --- Handlers ---
-  const handleEditorInput = () => {
-    if (editorRef.current) {
-      setAnswer(editorRef.current.innerText || '');
+  // Cập nhật trạng thái kích hoạt của các nút Bold, Italic, Underline
+  const updateToolbarState = useCallback(() => {
+    if (typeof document !== 'undefined') {
+      try {
+        setActiveStyles({
+          bold: document.queryCommandState('bold'),
+          italic: document.queryCommandState('italic'),
+          underline: document.queryCommandState('underline'),
+        });
+      } catch {
+        // queryCommandState có thể ném ngoại lệ nếu trình duyệt chưa sẵn sàng
+      }
     }
+  }, []);
+
+  // Lắng nghe trạng thái toàn màn hình và thay đổi vùng chọn văn bản
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(!!document.fullscreenElement);
+    };
+    handleFullscreenChange();
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+
+    const handleSelectionChange = () => {
+      if (editorRef.current && document.activeElement === editorRef.current) {
+        updateToolbarState();
+      }
+    };
+    document.addEventListener('selectionchange', handleSelectionChange);
+
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('selectionchange', handleSelectionChange);
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+      // Lưu ý: KHÔNG thoát toàn màn hình ở đây vì React Strict Mode (dev) sẽ chạy
+      // mount -> cleanup -> mount, khiến toàn màn hình bị thoát ngay khi vừa vào trang.
+      // Việc thoát được xử lý khi nộp bài thành công và tại trang danh sách ca thi.
+    };
+  }, [updateToolbarState]);
+
+  // --- Handlers ---
+  // Debounce cập nhật state bài làm để tránh re-render liên tục gây xung đột bộ gõ tiếng Việt (Unikey/EVKey)
+  const handleEditorInput = () => {
+    if (isComposingRef.current) return;
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = setTimeout(() => {
+      if (editorRef.current) {
+        setAnswer(editorRef.current.innerText || '');
+      }
+    }, 250);
+  };
+
+  const handleCompositionStart = () => {
+    isComposingRef.current = true;
+  };
+
+  const handleCompositionEnd = () => {
+    isComposingRef.current = false;
+    handleEditorInput();
   };
 
   const handleExecCommand = (command: string, value: string | undefined = undefined) => {
     document.execCommand(command, false, value);
+    if (editorRef.current) {
+      editorRef.current.focus();
+    }
+    updateToolbarState();
   };
 
   const toggleFullscreen = () => {
@@ -227,11 +316,14 @@ export const DoingPage: React.FC = () => {
       return;
     }
 
-    const trimmedContent = answer.trim();
+    const rawContent = editorRef.current ? editorRef.current.innerText : answer;
+    const trimmedContent = rawContent.trim();
     if (!trimmedContent) {
       setSubmitError('Nội dung bài làm không được để trống.');
       return;
     }
+
+    const currentWordCount = trimmedContent ? trimmedContent.split(/\s+/).length : 0;
 
     try {
       setIsSubmitting(true);
@@ -240,7 +332,7 @@ export const DoingPage: React.FC = () => {
       await submitExam(currentActiveExamId, {
         questionId,
         content: trimmedContent,
-        wordCount,
+        wordCount: currentWordCount,
       });
 
       setSubmitSuccess(true);
@@ -248,10 +340,16 @@ export const DoingPage: React.FC = () => {
         sessionStorage.removeItem('currentExamId');
         sessionStorage.removeItem('currentExamTitle');
         sessionStorage.removeItem('currentCourseCode');
+        sessionStorage.removeItem('currentExamEndAt');
       }
 
+      // Thoát chế độ toàn màn hình khi nộp bài thành công
+      await exitFullscreenSafely();
+
       // Đợi 2 giây để người dùng thấy thông báo thành công rồi chuyển trang
-      setTimeout(() => {
+      setTimeout(async () => {
+        // Đảm bảo đã thoát toàn màn hình trước khi chuyển trang
+        await exitFullscreenSafely();
         router.push('/pages/student/exam/listExam');
       }, 2000);
     } catch (err: any) {
@@ -264,12 +362,12 @@ export const DoingPage: React.FC = () => {
 
   // Tự động nộp bài khi hết giờ
   useEffect(() => {
-    if (timeLeft === 0 && !isAutoSubmittedRef.current && !submitSuccess) {
+    if (isTimerInitialized && timeLeft <= 0 && !isAutoSubmittedRef.current && !submitSuccess) {
       isAutoSubmittedRef.current = true;
       setIsSubmitModalOpen(true);
       handleFinalSubmit();
     }
-  }, [timeLeft, submitSuccess]);
+  }, [timeLeft, submitSuccess, isTimerInitialized]);
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-800 font-sans antialiased">
@@ -345,7 +443,7 @@ export const DoingPage: React.FC = () => {
       </header>
 
       {/* 2. KHU VỰC NỘI DUNG CHÍNH (TOÀN MÀN HÌNH KHÔNG CẦN SIDEBAR CHUYỂN CÂU) */}
-      <div className="pt-16">
+      <div>
         <main className="relative min-h-[calc(100vh-64px)] flex flex-col">
           {/* Sub-header */}
           <section className="w-full px-4 md:px-6 py-3 bg-white border-b border-slate-200 shadow-sm">
@@ -435,24 +533,6 @@ export const DoingPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Tiêu chí chấm điểm (Rubrics) */}
-                  <div className="space-y-2 pt-2 border-t border-slate-100">
-                    <span className="text-xs text-slate-400 uppercase tracking-wider font-bold block">
-                      Tiêu chí đánh giá bài viết (Rubric)
-                    </span>
-                    <div className="space-y-1.5">
-                      {EXAM_TOPIC.rubrics.map((r, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 text-xs text-slate-700 border border-slate-100"
-                        >
-                          <span className="font-medium">{r.label}</span>
-                          <span className="font-bold text-[#00236f]">{r.score}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
                   {/* Lưu ý bài thi */}
                   <div className="p-3 rounded-xl bg-blue-50 border border-blue-100 text-blue-900 text-xs space-y-1">
                     <div className="flex items-center gap-1.5 font-bold text-[#00236f]">
@@ -473,7 +553,11 @@ export const DoingPage: React.FC = () => {
                   <div className="flex items-center gap-1">
                     <button
                       onClick={() => handleExecCommand('bold')}
-                      className="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-700 flex items-center justify-center font-bold"
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold transition-all ${
+                        activeStyles.bold
+                          ? 'bg-[#00236f] text-white shadow-xs'
+                          : 'hover:bg-slate-200 text-slate-700'
+                      }`}
                       title="In đậm (Ctrl+B)"
                       type="button"
                     >
@@ -481,7 +565,11 @@ export const DoingPage: React.FC = () => {
                     </button>
                     <button
                       onClick={() => handleExecCommand('italic')}
-                      className="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-700 flex items-center justify-center"
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
+                        activeStyles.italic
+                          ? 'bg-[#00236f] text-white shadow-xs'
+                          : 'hover:bg-slate-200 text-slate-700'
+                      }`}
                       title="In nghiêng (Ctrl+I)"
                       type="button"
                     >
@@ -489,7 +577,11 @@ export const DoingPage: React.FC = () => {
                     </button>
                     <button
                       onClick={() => handleExecCommand('underline')}
-                      className="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-700 flex items-center justify-center"
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
+                        activeStyles.underline
+                          ? 'bg-[#00236f] text-white shadow-xs'
+                          : 'hover:bg-slate-200 text-slate-700'
+                      }`}
                       title="Gạch chân (Ctrl+U)"
                       type="button"
                     >
@@ -498,7 +590,7 @@ export const DoingPage: React.FC = () => {
                     <span className="w-px h-4 bg-slate-300 mx-1" />
                     <button
                       onClick={() => handleExecCommand('undo')}
-                      className="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-700 flex items-center justify-center"
+                      className="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-700 flex items-center justify-center transition-colors"
                       title="Hoàn tác (Ctrl+Z)"
                       type="button"
                     >
@@ -506,7 +598,7 @@ export const DoingPage: React.FC = () => {
                     </button>
                     <button
                       onClick={() => handleExecCommand('redo')}
-                      className="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-700 flex items-center justify-center"
+                      className="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-700 flex items-center justify-center transition-colors"
                       title="Làm lại (Ctrl+Y)"
                       type="button"
                     >
@@ -536,9 +628,14 @@ export const DoingPage: React.FC = () => {
                     ref={editorRef}
                     contentEditable
                     suppressContentEditableWarning
+                    spellCheck={false}
                     onInput={handleEditorInput}
+                    onCompositionStart={handleCompositionStart}
+                    onCompositionEnd={handleCompositionEnd}
+                    onKeyUp={updateToolbarState}
+                    onMouseUp={updateToolbarState}
                     data-placeholder="Bắt đầu viết bài làm của bạn tại đây..."
-                    className="w-full flex-1 outline-none text-slate-800 text-base leading-relaxed min-h-[420px] font-serif focus:ring-0 empty:before:content-[attr(data-placeholder)] empty:before:text-slate-400 empty:before:pointer-events-none"
+                    className="w-full flex-1 outline-none text-slate-800 text-base leading-relaxed min-h-[420px] font-sans focus:ring-0 empty:before:content-[attr(data-placeholder)] empty:before:text-slate-400 empty:before:pointer-events-none"
                   />
                 </div>
 

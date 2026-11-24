@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Header from '@/components/layout/StudentHeader';
+import { exitFullscreenSafely, isInFullscreen } from '@/app/utils/fullscreen';
 import {
   getStudentActiveExams,
   verifyExamPasscode,
@@ -264,6 +265,36 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
     };
   }, []);
 
+  // --- Tự động thoát chế độ toàn màn hình khi quay về trang danh sách ca thi ---
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    // Chỉ xử lý khi đang thực sự ở chế độ toàn màn hình (vd: vừa nộp bài quay về)
+    if (!isInFullscreen()) return;
+
+    // Thử thoát ngay khi vào trang, và thử lại sau một chút (phòng khi trình duyệt chưa xử lý xong)
+    exitFullscreenSafely();
+    const retryTimer = setTimeout(() => exitFullscreenSafely(), 300);
+
+    // Dự phòng: nếu trình duyệt yêu cầu thao tác người dùng, thoát ở lần click/nhấn phím đầu tiên
+    const handleUserGesture = () => {
+      if (isInFullscreen()) {
+        exitFullscreenSafely();
+      }
+      if (!isInFullscreen()) {
+        document.removeEventListener('pointerdown', handleUserGesture, true);
+        document.removeEventListener('keydown', handleUserGesture, true);
+      }
+    };
+    document.addEventListener('pointerdown', handleUserGesture, true);
+    document.addEventListener('keydown', handleUserGesture, true);
+
+    return () => {
+      clearTimeout(retryTimer);
+      document.removeEventListener('pointerdown', handleUserGesture, true);
+      document.removeEventListener('keydown', handleUserGesture, true);
+    };
+  }, []);
+
   // --- Thống kê số lượng theo 2 trạng thái: OPEN và PREPARE ---
   const countOpen = useMemo(() => exams.filter((e) => e.status === 'OPEN').length, [exams]);
   const countPrepare = useMemo(() => exams.filter((e) => e.status === 'PREPARE').length, [exams]);
@@ -339,6 +370,20 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
         sessionStorage.setItem('currentExamId', selectedExamForModal.id);
         sessionStorage.setItem('currentExamTitle', selectedExamForModal.courseTitle);
         sessionStorage.setItem('currentCourseCode', selectedExamForModal.courseCode);
+        if (selectedExamForModal.endAt) {
+          sessionStorage.setItem('currentExamEndAt', selectedExamForModal.endAt);
+        } else {
+          sessionStorage.removeItem('currentExamEndAt');
+        }
+
+        // Tự động kích hoạt chế độ toàn màn hình khi vào làm bài thi
+        try {
+          if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+            await document.documentElement.requestFullscreen();
+          }
+        } catch (fsErr) {
+          console.warn('Không thể tự động kích hoạt chế độ toàn màn hình:', fsErr);
+        }
 
         handleClosePasscodeModal();
         handleNavigateToExam();

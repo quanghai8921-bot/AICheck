@@ -20,6 +20,7 @@ const EXAM_TYPE_OPTIONS: { value: ExamType; label: string }[] = [
 const STATUS_LABEL: Record<string, string> = {
     PREPARE: "Chờ mở",
     OPEN: "Đang mở",
+    CLOSED: "Đã kết thúc",
 };
 
 const pad = (n: number) => String(n).padStart(2, "0");

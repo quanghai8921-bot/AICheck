@@ -1,10 +1,16 @@
 "use client";
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Header from '@/components/layout/StudentHeader';
+import {
+  getStudentActiveExams,
+  verifyExamPasscode,
+} from '@/app/services/examService';
 
-// Cấu trúc dữ liệu ca thi
-interface ExamSession {
+// Chỉ sử dụng đúng 2 trạng thái Backend trả về cho sinh viên: OPEN và PREPARE
+export type ExamStatus = 'OPEN' | 'PREPARE';
+
+export interface ExamSession {
   id: string;
   courseCode: string;
   classCode: string;
@@ -15,8 +21,17 @@ interface ExamSession {
   roomCode: string;
   proctorName: string;
   isOpen: boolean;
+  status: ExamStatus;
+  startAt?: string;
+  endAt?: string;
   timeRemainingText?: string;
   openAfterText?: string;
+}
+
+interface ToastNotification {
+  id: string;
+  type: 'info' | 'warning' | 'error' | 'success';
+  message: string;
 }
 
 interface ListExamPageProps {
@@ -32,7 +47,8 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [studentCode, setStudentCode] = useState<string>('Sinh viên');
 
-  const [filterTab, setFilterTab] = useState<'open' | 'upcoming'>('open');
+  // Filter Tab: chỉ có đúng 2 tab tương ứng 2 status: OPEN và PREPARE
+  const [filterTab, setFilterTab] = useState<'OPEN' | 'PREPARE'>('OPEN');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Real-time Clock State (NTP Clock Simulation)
@@ -46,6 +62,28 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
   const [passcodeErrorMessage, setPasscodeErrorMessage] = useState<string>('');
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
 
+  // Toast Notifications State
+  const [toasts, setToasts] = useState<ToastNotification[]>([]);
+
+  // Refs để lưu giá trị mới nhất hỗ trợ background polling so sánh diff
+  const examsRef = useRef<ExamSession[]>([]);
+  examsRef.current = exams;
+
+  const selectedModalRef = useRef<ExamSession | null>(null);
+  selectedModalRef.current = selectedExamForModal;
+
+  const addToast = (message: string, type: 'info' | 'warning' | 'error' | 'success' = 'info') => {
+    const id = Math.random().toString(36).substring(2, 9);
+    setToasts((prev) => [...prev, { id, type, message }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 5000);
+  };
+
+  const removeToast = (id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  };
+
   // --- Hàm định dạng thời gian ---
   const formatTime = (isoString?: string) => {
     if (!isoString) return '--:--';
@@ -56,9 +94,13 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
   const calculateTimeRemaining = (endAt?: string) => {
     if (!endAt) return '00h 00m';
     const diffMs = new Date(endAt).getTime() - new Date().getTime();
-    if (diffMs <= 0) return 'Đã kết thúc';
+    if (diffMs <= 0) return 'Đã hết giờ mở đề';
     const hours = Math.floor(diffMs / (1000 * 60 * 60));
     const mins = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+    const secs = Math.floor((diffMs % (1000 * 60)) / 1000);
+    if (hours === 0 && mins < 60) {
+      return `${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+    }
     return `${String(hours).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m`;
   };
 
@@ -68,10 +110,14 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
     if (diffMs <= 0) return 'Đang mở';
     const hours = Math.floor(diffMs / (1000 * 60 * 60));
     const mins = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+    const secs = Math.floor((diffMs % (1000 * 60)) / 1000);
+    if (hours === 0 && mins < 60) {
+      return `${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+    }
     return `${String(hours).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m`;
   };
 
-  // --- Đồng hồ và ngày tháng thời gian thực ---
+  // --- Đồng hồ và cập nhật thời gian thực theo từng giây (chỉ cập nhật text đếm ngược, không can thiệp status) ---
   useEffect(() => {
     const updateDateTime = () => {
       const now = new Date();
@@ -84,6 +130,15 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
       const month = String(now.getMonth() + 1).padStart(2, '0');
       const year = now.getFullYear();
       setCurrentDate(`${dayName}, ${day}/${month}/${year}`);
+
+      // Cập nhật lại text đếm ngược thời gian của các kỳ thi theo từng giây
+      setExams((prevExams) =>
+        prevExams.map((exam) => ({
+          ...exam,
+          timeRemainingText: calculateTimeRemaining(exam.endAt),
+          openAfterText: calculateOpenAfter(exam.startAt),
+        }))
+      );
     };
 
     updateDateTime();
@@ -91,13 +146,15 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
     return () => clearInterval(timer);
   }, []);
 
-  // --- Gọi API lấy danh sách kỳ thi thực từ Backend ---
-  const fetchExams = async () => {
-    setIsLoading(true);
-    setErrorMessage(null);
+  // --- Gọi API lấy danh sách kỳ thi thực từ Backend (hỗ trợ chế độ chạy ngầm silent) ---
+  const fetchExams = async (isSilent: boolean = false) => {
+    if (!isSilent) {
+      setIsLoading(true);
+      setErrorMessage(null);
+    }
 
-    const token = sessionStorage.getItem('accessToken');
-    const savedStudentCode = sessionStorage.getItem('studentCode');
+    const token = typeof window !== 'undefined' ? sessionStorage.getItem('accessToken') : null;
+    const savedStudentCode = typeof window !== 'undefined' ? sessionStorage.getItem('studentCode') : null;
     if (savedStudentCode) {
       setStudentCode(savedStudentCode);
     }
@@ -108,61 +165,114 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
     }
 
     try {
-      const apiUrl = 'http://localhost:8080';
-      const authHeaders = {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      };
-
-      // Gọi 1 API duy nhất lấy danh sách kỳ thi (cả Actived và Prepare)
-      const res = await fetch(`${apiUrl}/api/v1/student/exams`, {
-        method: 'GET',
-        headers: authHeaders,
-      });
-
-      if (res.status === 401 || res.status === 403) {
-        sessionStorage.clear();
-        router.push('/pages/student/auth');
-        return;
-      }
-
-      const data = res.ok ? await res.json() : [];
+      const data = await getStudentActiveExams();
 
       const mappedExams: ExamSession[] = (data || []).map((item: any, index: number) => {
-        const isActived = item.status?.toLowerCase() === 'actived';
+        // Phụ thuộc 100% vào trường status trả về từ backend: OPEN hoặc PREPARE
+        const rawStatus = (item.status || '').trim().toUpperCase();
+        const status: ExamStatus = rawStatus === 'OPEN' ? 'OPEN' : 'PREPARE';
+        const isOpen = status === 'OPEN';
+
+        const durationMinutes = item.startAt && item.endAt
+          ? Math.max(1, Math.round((new Date(item.endAt).getTime() - new Date(item.startAt).getTime()) / (1000 * 60)))
+          : (item.durationMinutes || 60);
+
         return {
           id: item.examId || `exam-${index + 1}`,
-          courseCode: item.courseCode || 'AICHECK',
-          classCode: item.courseCode ? `${item.courseCode}.01` : 'Lớp chung',
-          courseTitle: item.title || item.courseTitle || 'Bài kiểm tra học phần',
+          courseCode: item.subjectCode || item.courseCode || 'AICHECK',
+          classCode: item.subjectCode ? `${item.subjectCode}.01` : 'Lớp chung',
+          courseTitle: item.title || item.subjectName || item.courseTitle || 'Bài kiểm tra học phần',
           examType: item.type || item.examType || 'Thi Tự Luận',
-          durationMinutes: item.durationMinutes || 60,
+          durationMinutes,
           openWindow: `${formatTime(item.startAt)} — ${formatTime(item.endAt)}`,
           roomCode: 'P.ONLINE-01',
           proctorName: item.proctorName || 'Giám thị Hội đồng',
-          isOpen: isActived,
+          isOpen,
+          status,
+          startAt: item.startAt,
+          endAt: item.endAt,
           timeRemainingText: calculateTimeRemaining(item.endAt),
           openAfterText: calculateOpenAfter(item.startAt),
         };
       });
 
+      // So sánh dữ liệu (Diffing) khi chạy ngầm để phát hiện thay đổi từ Giáo viên
+      if (isSilent && examsRef.current.length > 0) {
+        const oldExams = examsRef.current;
+        const currentModal = selectedModalRef.current;
+
+        // 1. Phát hiện ca thi bị đóng (CLOSED - không còn trong danh sách active)
+        const closedExams = oldExams.filter((oldE) => !mappedExams.some((newE) => newE.id === oldE.id));
+        for (const closed of closedExams) {
+          addToast(`Ca thi "${closed.courseTitle}" đã được Giám thị đóng lại.`, 'warning');
+          // Nếu sinh viên đang mở modal nhập code cho bài thi này -> Đóng ngay modal
+          if (currentModal && currentModal.id === closed.id) {
+            handleClosePasscodeModal();
+          }
+        }
+
+        // 2. Phát hiện ca thi đổi trạng thái giữa OPEN và PREPARE
+        for (const newE of mappedExams) {
+          const oldE = oldExams.find((e) => e.id === newE.id);
+          if (oldE) {
+            if (oldE.status === 'OPEN' && newE.status === 'PREPARE') {
+              addToast(`Ca thi "${newE.courseTitle}" vừa được Giám thị chuyển sang trạng thái Chờ mở (PREPARE).`, 'info');
+              if (currentModal && currentModal.id === newE.id) {
+                handleClosePasscodeModal();
+              }
+            } else if (oldE.status === 'PREPARE' && newE.status === 'OPEN') {
+              addToast(`Ca thi "${newE.courseTitle}" đã chính thức mở đề (OPEN)!`, 'success');
+            }
+          }
+        }
+      }
+
       setExams(mappedExams);
     } catch (err: any) {
-      console.error('Lỗi khi tải kỳ thi:', err);
-      setErrorMessage('Không thể kết nối đến máy chủ lấy danh sách kỳ thi. Vui lòng kiểm tra lại!');
+      if (!isSilent) {
+        setErrorMessage(err?.message || 'Không thể kết nối đến máy chủ lấy danh sách kỳ thi. Vui lòng kiểm tra lại!');
+      }
     } finally {
-      setIsLoading(false);
+      if (!isSilent) {
+        setIsLoading(false);
+      }
     }
   };
 
+  // --- Polling ngầm mỗi 3 giây để cập nhật trạng thái tức thời không cần F5 ---
   useEffect(() => {
-    fetchExams();
+    fetchExams(false);
+
+    const pollInterval = setInterval(() => {
+      // Chỉ poll ngầm khi người dùng đang active trên tab (tránh lãng phí request)
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        fetchExams(true);
+      }
+    }, 3000);
+
+    // Kích hoạt fetch ngay khi người dùng quay lại tab
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        fetchExams(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      clearInterval(pollInterval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, []);
 
-  // --- Lọc danh sách ca thi theo Tab và Tìm kiếm ---
+  // --- Thống kê số lượng theo 2 trạng thái: OPEN và PREPARE ---
+  const countOpen = useMemo(() => exams.filter((e) => e.status === 'OPEN').length, [exams]);
+  const countPrepare = useMemo(() => exams.filter((e) => e.status === 'PREPARE').length, [exams]);
+
+  // --- Lọc danh sách ca thi theo đúng Tab status và Tìm kiếm ---
   const filteredExams = useMemo(() => {
     return exams.filter((exam) => {
-      const matchesTab = filterTab === 'open' ? exam.isOpen : !exam.isOpen;
+      // Bài thi có status nào thì chỉ nằm ở tab đó
+      const matchesTab = exam.status === filterTab;
       const q = searchQuery.trim().toLowerCase();
       const matchesSearch =
         !q ||
@@ -183,9 +293,8 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
 
   const handleNavigateToExam = () => {
     if (onNavigateToExam) {
-      onNavigateToExam(); // ✅ Gọi prop được truyền từ component cha (App/Page)
+      onNavigateToExam();
     } else {
-      // Nếu dùng Next.js Router:
       router.push('/pages/student/exam/doing');
     }
   };
@@ -201,10 +310,14 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
     e.preventDefault();
     if (!selectedExamForModal) return;
 
-    const token = sessionStorage.getItem('accessToken');
-    if (!token) {
-      router.push('/pages/student/auth');
-      return;
+    // 1. Kiểm tra trước tại Client nếu thời gian mở đề đã hết
+    if (selectedExamForModal.endAt) {
+      const diffMs = new Date(selectedExamForModal.endAt).getTime() - new Date().getTime();
+      if (diffMs <= 0) {
+        setPasscodeError(true);
+        setPasscodeErrorMessage('Thời gian mở đề của ca thi này đã kết thúc.');
+        return;
+      }
     }
 
     const trimmedPasscode = passcodeInput.trim();
@@ -219,21 +332,9 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
       setPasscodeError(false);
       setPasscodeErrorMessage('');
 
-      const res = await fetch(`http://localhost:8080/api/v1/student/exams/${selectedExamForModal.id}/join`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          examId: selectedExamForModal.id,
-          passcode: trimmedPasscode,
-        }),
-      });
+      const data = await verifyExamPasscode(selectedExamForModal.id, trimmedPasscode);
 
-      const data = await res.json().catch(() => null);
-
-      if (res.ok && data?.valid) {
+      if (data?.valid) {
         // Lưu thông tin kỳ thi đang làm vào sessionStorage
         sessionStorage.setItem('currentExamId', selectedExamForModal.id);
         sessionStorage.setItem('currentExamTitle', selectedExamForModal.courseTitle);
@@ -245,18 +346,70 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
         setPasscodeError(true);
         setPasscodeErrorMessage(data?.message || 'Mã passcode không chính xác hoặc kỳ thi chưa mở.');
       }
-    } catch (err) {
-      console.error('Lỗi khi xác thực passcode:', err);
+    } catch (err: any) {
+      // Bắt lỗi nghiệp vụ sạch sẽ, không in console.error gây issue đỏ trình duyệt
       setPasscodeError(true);
-      setPasscodeErrorMessage('Không thể kết nối đến máy chủ xác thực. Vui lòng thử lại!');
+      let errorMsg = err?.message || 'Không thể kết nối đến máy chủ xác thực. Vui lòng thử lại!';
+      if (errorMsg.includes('exam is over') || errorMsg.includes('over')) {
+        errorMsg = 'Thời gian mở đề của ca thi này đã kết thúc.';
+      } else if (errorMsg.includes("hasn't started") || errorMsg.includes('not started')) {
+        errorMsg = 'Ca thi này chưa đến giờ mở đề.';
+      }
+      setPasscodeErrorMessage(errorMsg);
     } finally {
       setIsVerifying(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-800 font-sans antialiased flex flex-col">
-      {/* 1. THÊM HEADER VÀO ĐÂY */}
+    <div className="min-h-screen bg-slate-100 text-slate-800 font-sans antialiased flex flex-col relative">
+      {/* 0. FLOATING TOAST NOTIFICATIONS */}
+      <div className="fixed top-5 right-5 z-[100] flex flex-col gap-2.5 max-w-sm pointer-events-none">
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            className={`pointer-events-auto flex items-start gap-3 p-3.5 rounded-2xl shadow-xl border animate-in slide-in-from-top-3 fade-in duration-200 transition-all ${
+              toast.type === 'warning'
+                ? 'bg-amber-50 border-amber-200 text-amber-900'
+                : toast.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : toast.type === 'error'
+                ? 'bg-rose-50 border-rose-200 text-rose-900'
+                : 'bg-blue-50 border-blue-200 text-blue-900'
+            }`}
+          >
+            <span
+              className={`material-symbols-outlined text-[20px] shrink-0 mt-0.5 ${
+                toast.type === 'warning'
+                  ? 'text-amber-600'
+                  : toast.type === 'success'
+                  ? 'text-emerald-600'
+                  : toast.type === 'error'
+                  ? 'text-rose-600'
+                  : 'text-blue-600'
+              }`}
+            >
+              {toast.type === 'warning'
+                ? 'warning'
+                : toast.type === 'success'
+                ? 'check_circle'
+                : toast.type === 'error'
+                ? 'error'
+                : 'info'}
+            </span>
+            <p className="text-xs font-semibold leading-relaxed flex-1">{toast.message}</p>
+            <button
+              onClick={() => removeToast(toast.id)}
+              className="text-slate-400 hover:text-slate-600 shrink-0"
+              type="button"
+            >
+              <span className="material-symbols-outlined text-[16px]">close</span>
+            </button>
+          </div>
+        ))}
+      </div>
+
+      {/* 1. HEADER */}
       <Header
         isLoggedIn={true}
         user={{
@@ -266,7 +419,6 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
           shortName: studentCode.slice(0, 2).toUpperCase()
         }}
         onLogout={() => {
-          // Xử lý khi thí sinh bấm Đăng xuất từ dropdown Header
           if (typeof window !== 'undefined') {
             sessionStorage.clear();
           }
@@ -299,7 +451,7 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
                 </p>
               </div>
 
-              {/* Bento-style Metric Chips */}
+              {/* Bento-style Metric Chips hiển thị 2 trạng thái: OPEN và PREPARE */}
               <div className="grid grid-cols-2 gap-3 w-full lg:w-auto">
                 <div className="bg-slate-50 border border-slate-200 p-3.5 rounded-2xl shadow-xs flex flex-col justify-center min-w-[120px]">
                   <div className="flex items-center justify-between text-xs text-slate-500">
@@ -313,11 +465,11 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
                 </div>
                 <div className="bg-emerald-50 border border-emerald-100 p-3.5 rounded-2xl shadow-xs flex flex-col justify-center min-w-[120px]">
                   <div className="flex items-center justify-between text-xs text-emerald-800">
-                    <span>Đang mở đề</span>
+                    <span>Đang mở đề (OPEN)</span>
                     <span className="material-symbols-outlined text-emerald-600 text-[20px]">edit_document</span>
                   </div>
                   <span className="text-2xl font-bold text-emerald-950 mt-1">
-                    {exams.filter((e) => e.isOpen).length.toString().padStart(2, '0')}
+                    {countOpen.toString().padStart(2, '0')}
                   </span>
                   <span className="text-[10px] text-emerald-700 font-semibold">Sẵn sàng nhận bài</span>
                 </div>
@@ -353,49 +505,53 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
               </div>
             </div>
 
-            {/* TAB CHUYỂN ĐỔI: ĐANG MỞ / SẮP MỞ */}
+            {/* TAB CHUYỂN ĐỔI CHỈ CÓ 2 TRẠNG THÁI: OPEN VÀ PREPARE */}
             <div className="flex items-center gap-2 mb-6 p-1.5 bg-slate-200/70 rounded-2xl w-fit">
-              {/* Tab 1: Đang mở đề */}
+              {/* Tab 1: Đang mở đề (OPEN) */}
               <button
                 type="button"
-                onClick={() => setFilterTab('open')}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${filterTab === 'open'
-                  ? 'bg-white text-emerald-800 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/40'
-                  }`}
+                onClick={() => setFilterTab('OPEN')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                  filterTab === 'OPEN'
+                    ? 'bg-white text-emerald-800 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/40'
+                }`}
               >
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                 <span>Đang mở đề</span>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${filterTab === 'open'
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : 'bg-slate-300/70 text-slate-700'
-                    }`}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                    filterTab === 'OPEN'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-slate-300/70 text-slate-700'
+                  }`}
                 >
-                  {exams.filter((e) => e.isOpen).length}
+                  {countOpen}
                 </span>
               </button>
 
-              {/* Tab 2: Sắp mở */}
+              {/* Tab 2: Sắp mở (PREPARE) */}
               <button
                 type="button"
-                onClick={() => setFilterTab('upcoming')}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${filterTab === 'upcoming'
-                  ? 'bg-white text-amber-800 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/40'
-                  }`}
+                onClick={() => setFilterTab('PREPARE')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                  filterTab === 'PREPARE'
+                    ? 'bg-white text-amber-800 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/40'
+                }`}
               >
                 <span className="material-symbols-outlined text-[16px] text-amber-500">
                   lock_clock
                 </span>
                 <span>Sắp mở</span>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${filterTab === 'upcoming'
-                    ? 'bg-amber-100 text-amber-800'
-                    : 'bg-slate-300/70 text-slate-700'
-                    }`}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                    filterTab === 'PREPARE'
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-slate-300/70 text-slate-700'
+                  }`}
                 >
-                  {exams.filter((e) => !e.isOpen).length}
+                  {countPrepare}
                 </span>
               </button>
             </div>
@@ -412,7 +568,7 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
                   <span className="material-symbols-outlined text-3xl text-rose-500">error</span>
                   <p className="text-sm font-semibold">{errorMessage}</p>
                   <button
-                    onClick={fetchExams}
+                    onClick={() => fetchExams(false)}
                     className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs"
                   >
                     Thử lại
@@ -426,7 +582,7 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
                   <p className="text-sm font-semibold">
                     {searchQuery.trim()
                       ? 'Không tìm thấy ca thi phù hợp với từ khóa'
-                      : filterTab === 'open'
+                      : filterTab === 'OPEN'
                         ? 'Hiện không có ca thi nào đang mở đề'
                         : 'Hiện không có ca thi nào sắp mở'}
                   </p>
@@ -435,41 +591,45 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
                 filteredExams.map((exam) => (
                   <article
                     key={exam.id}
-                    className={`bg-white rounded-2xl border border-slate-200 p-6 relative overflow-hidden transition-all duration-300 ${exam.isOpen
-                      ? 'shadow-md hover:shadow-lg'
-                      : 'opacity-90 hover:opacity-100 shadow-sm'
-                      }`}
+                    className={`bg-white rounded-2xl border p-6 relative overflow-hidden transition-all duration-300 ${
+                      exam.status === 'OPEN'
+                        ? 'border-blue-200 shadow-md hover:shadow-lg'
+                        : 'border-slate-200 shadow-sm opacity-90 hover:opacity-100'
+                    }`}
                   >
-                    {/* Top Accent Gradient (chỉ cho card đang mở) */}
-                    {exam.isOpen && (
+                    {/* Top Accent Gradient cho card đang mở */}
+                    {exam.status === 'OPEN' && (
                       <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#00236f] via-[#1e3a8a] to-emerald-600" />
                     )}
 
                     {/* Top Status Bar */}
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                      {exam.isOpen ? (
+                      {exam.status === 'OPEN' ? (
                         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#eff4ff] text-[#00236f] text-xs font-bold border border-[#dce1ff]">
                           <span className="relative flex h-2 w-2">
                             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00236f] opacity-75" />
                             <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00236f]" />
                           </span>
-                          ĐANG MỞ ĐỀ THI • CA THI VIẾT SỐ 1
+                          ĐANG MỞ ĐỀ THI • CA THI VIẾT
                         </div>
                       ) : (
                         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200">
                           <span className="material-symbols-outlined text-[16px]">lock_clock</span>
-                          CHƯA ĐẾN GIỜ MỞ ĐỀ • DỰ KIẾN 13:45
+                          CHƯA ĐẾN GIỜ MỞ ĐỀ • DỰ KIẾN {formatTime(exam.startAt)}
                         </div>
                       )}
 
                       <div className="text-xs font-bold">
-                        {exam.isOpen ? (
+                        {exam.status === 'OPEN' ? (
                           <span className="inline-flex items-center gap-1 text-rose-600 bg-rose-50 px-2.5 py-1 rounded-full border border-rose-100">
                             <span className="material-symbols-outlined text-[16px]">alarm</span>
                             Thời gian mở đề còn: {exam.timeRemainingText}
                           </span>
                         ) : (
-                          <span className="text-slate-500">Ca thi buổi Chiều (Hôm nay)</span>
+                          <span className="inline-flex items-center gap-1 text-amber-700 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-100 font-semibold">
+                            <span className="material-symbols-outlined text-[16px]">hourglass_top</span>
+                            Mở sau: {exam.openAfterText}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -519,7 +679,7 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
 
                     {/* Action Footbar */}
                     <div className="flex items-center justify-end pt-4">
-                      {exam.isOpen ? (
+                      {exam.status === 'OPEN' ? (
                         <button
                           onClick={() => handleOpenPasscodeModal(exam)}
                           className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#00236f] hover:bg-[#1e3a8a] text-white text-xs font-bold shadow-md hover:shadow-lg transition-all active:scale-[0.98]"
@@ -620,7 +780,7 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
                     {passcodeError && (
                       <div className="text-rose-600 text-center flex items-center justify-center gap-1 mt-1 font-semibold">
                         <span className="material-symbols-outlined text-[16px]">error</span>
-                        <span>{passcodeErrorMessage || 'Mã ca thi không chính xác. Vui lòng kiểm tra lại với Giám thị.'}</span>
+                        <span>{passcodeErrorMessage || 'Mã ca thi không chính xác hoặc kỳ thi chưa mở.'}</span>
                       </div>
                     )}
                   </div>

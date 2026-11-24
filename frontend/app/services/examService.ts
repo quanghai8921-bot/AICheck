@@ -1,5 +1,30 @@
 import { fetchWithAuth } from './apiClient';
 
+export type ExamStatus = 'OPEN' | 'PREPARE' | 'CLOSED';
+
+export interface ListExamResponse {
+  examId: string;
+  title: string;
+  type: string;
+  startAt: string;
+  endAt: string;
+  status: ExamStatus | string;
+  subjectId: string;
+  subjectCode: string;
+  subjectName: string;
+}
+
+export interface VerifyPasscodeRequest {
+  examId: string;
+  passcode: string;
+}
+
+export interface VerifyPasscodeResponse {
+  valid: boolean;
+  message?: string;
+  examId?: string;
+}
+
 export interface SubmitExamRequest {
   questionId: string;
   content: string;
@@ -87,4 +112,48 @@ export async function submitExam(
   }
 
   return response.json();
+}
+
+/**
+ * Lấy danh sách kỳ thi mở hoặc chuẩn bị cho sinh viên
+ */
+export async function getStudentActiveExams(): Promise<ListExamResponse[]> {
+  const response = await fetchWithAuth('/api/v1/student/exams', {
+    method: 'GET',
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => null);
+    throw new Error(
+      errorData?.message || `Không thể tải danh sách bài thi (Mã lỗi: ${response.status})`
+    );
+  }
+
+  return response.json();
+}
+
+/**
+ * Xác thực Passcode để vào phòng thi
+ */
+export async function verifyExamPasscode(
+  examId: string,
+  passcode: string
+): Promise<VerifyPasscodeResponse> {
+  const response = await fetchWithAuth(`/api/v1/student/exams/${examId}/join`, {
+    method: 'POST',
+    body: JSON.stringify({ examId, passcode }),
+  });
+
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    let msg = data?.message || data?.error || 'Mã passcode không chính xác hoặc kỳ thi chưa mở.';
+    if (msg === 'The exam is over') {
+      msg = 'Thời gian mở đề của ca thi này đã kết thúc.';
+    } else if (msg === "The exam hasn't started yet") {
+      msg = 'Ca thi này chưa đến giờ mở đề.';
+    }
+    throw new Error(msg);
+  }
+
+  return data;
 }

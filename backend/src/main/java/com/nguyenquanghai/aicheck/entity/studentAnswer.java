@@ -23,10 +23,10 @@ public class StudentAnswer {
     @JoinColumn(name = "answerId", referencedColumnName = "historyId", nullable = false)
     private History history;
 
-    @Column(name = "content", nullable = false, columnDefinition = "TEXT")
+    @Column(name = "content", nullable = true, columnDefinition = "TEXT")
     private String content;
 
-    @Column(name = "wordCount", nullable = false)
+    @Column(name = "wordCount", nullable = true)
     private Integer wordCount;
 
     @OneToOne(fetch = FetchType.LAZY)

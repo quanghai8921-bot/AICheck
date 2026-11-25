@@ -24,7 +24,7 @@ public class TeacherRepositoryImpl implements TeacherRepositoryCustom {
     private final QSubject subject = QSubject.subject;
     private final QUser user = QUser.user;
 
-    // Giáo viên đó dạy môn gì
+    // Teacher profile together with the subject they teach
     public TeacherProfileResponse TeacherProfile(UUID teacherId) {
         return queryFactory
                 .select(Projections.constructor(
@@ -34,7 +34,8 @@ public class TeacherRepositoryImpl implements TeacherRepositoryCustom {
                         user.fullName,
                         user.email,
                         subject.subjectId,
-                        subject.subjectCode))
+                        subject.subjectCode,
+                        subject.subjectName))
                 .from(teacher)
                 .innerJoin(teacher.user, user)
                 .innerJoin(teacher.subject, subject)

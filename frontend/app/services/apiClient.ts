@@ -23,13 +23,8 @@ export async function fetchWithAuth(endpoint: string, options: RequestInit = {})
     // Nếu token hết hạn hoặc không có quyền (401), xóa session và chuyển hướng đăng nhập
     if (response.status === 401) {
         if (typeof window !== "undefined") {
-            const role = sessionStorage.getItem("role");
             sessionStorage.clear();
-            if (role === "TEACHER") {
-                window.location.href = "/pages/teacher/auth";
-            } else {
-                window.location.href = "/pages/student/auth";
-            }
+            window.location.href = "/pages/auth";
         }
     }
 

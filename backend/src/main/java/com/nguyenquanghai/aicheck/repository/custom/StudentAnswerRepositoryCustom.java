@@ -10,9 +10,9 @@ import com.nguyenquanghai.aicheck.dto.response.teacher.DetailAnswerOfStudentResp
 public interface StudentAnswerRepositoryCustom {
     List<DetailAnswerOfStudentResponse> TeacherViewAnswerOfStudent(UUID historyId);
 
-    // Kiểm tra sinh viên này đã từng có bản báo cáo Stylometry nào trong hệ thống chưa
+    // Check whether the student already has any Stylometry report stored in the system
     boolean existsStylometryByStudentId(UUID studentId);
 
-    // Lấy mốc phân tích Stylometry gần nhất của sinh viên
+    // Retrieve the student's most recent Stylometry baseline
     Optional<PreviousStylometryResponse> findLatestStylometryByStudentId(UUID studentId);
 }

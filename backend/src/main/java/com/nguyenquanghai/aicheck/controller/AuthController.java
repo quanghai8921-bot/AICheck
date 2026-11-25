@@ -1,11 +1,9 @@
 package com.nguyenquanghai.aicheck.controller;
 
 import com.nguyenquanghai.aicheck.dto.request.ForgotPasswordRequest;
-import com.nguyenquanghai.aicheck.dto.request.student.StudentLoginRequest;
-import com.nguyenquanghai.aicheck.dto.request.teacher.TeacherLoginRequest;
+import com.nguyenquanghai.aicheck.dto.request.LoginRequest;
 import com.nguyenquanghai.aicheck.dto.response.LoginResponse;
 import com.nguyenquanghai.aicheck.dto.response.MessageResponse;
-import com.nguyenquanghai.aicheck.dto.response.TokenResponse;
 import com.nguyenquanghai.aicheck.security.service.KeycloakAuthService;
 
 import jakarta.validation.Valid;
@@ -22,48 +20,10 @@ public class AuthController {
     public AuthController(KeycloakAuthService keycloakAuthService) {
         this.keycloakAuthService = keycloakAuthService;
     }
-
-    /**
-     * 1. Student Login (Use Student ID and Password)
-     */
-    @PostMapping("/student/login")
-    public ResponseEntity<?> studentLogin(@RequestBody StudentLoginRequest request) {
-        // Send the student ID and password to Keycloak along with the student's client ID and secret
-        TokenResponse token = keycloakAuthService.loginWithKeycloak(
-                request.getStudentCode(),
-                request.getPassword(),
-                keycloakAuthService.getClientIdStudent(),
-                keycloakAuthService.getClientSecretStudent());
-
-        LoginResponse response = LoginResponse.builder()
-                .accessToken(token.getAccess_token())
-                .tokenType("Bearer")
-                .expiresIn(token.getExpires_in())
-                .role("STUDENT")
-                .build();
-
-        return ResponseEntity.ok(response);
-    }
-
-    /**
-     * 2. Teacher Login (Use Teacher ID and Password)
-     */
-    @PostMapping("/teacher/login")
-    public ResponseEntity<?> teacherLogin(@RequestBody TeacherLoginRequest request) {
-        // Send the teacher's code and password to Keycloak along with the teacher's client ID and secret
-        TokenResponse token = keycloakAuthService.loginWithKeycloak(
-                request.getTeacherCode(),
-                request.getPassword(),
-                keycloakAuthService.getClientIdTeacher(),
-                keycloakAuthService.getClientSecretTeacher());
-
-        LoginResponse response = LoginResponse.builder()
-                .accessToken(token.getAccess_token())
-                .tokenType("Bearer")
-                .expiresIn(token.getExpires_in())
-                .role("TEACHER")
-                .build();
-
+    
+    @PostMapping("/login")
+    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+        LoginResponse response = keycloakAuthService.login(request.getEmail(), request.getPassword());
         return ResponseEntity.ok(response);
     }
 

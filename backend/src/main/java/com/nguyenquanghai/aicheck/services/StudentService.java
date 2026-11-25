@@ -48,7 +48,15 @@ public class StudentService {
 
     @Transactional(readOnly = true)
     public List<ListExamResponse> getActiveOrPrepareExam() {
-        return examRepository.findExamOpenedOrPrepared();
+        UUID currentStudentId = SecurityUtils.getCurrentUserId();
+        Student student = studentRepository.findById(currentStudentId)
+                .orElseThrow(() -> new EntityNotFoundException("Student not found"));
+
+        if (student.getClassSchool() == null) {
+            throw new IllegalStateException("Student does not belong to any class");
+        }
+
+        return examRepository.findExamOpenedOrPreparedByClassId(student.getClassSchool().getClassId());
     }
 
     @Transactional
@@ -58,6 +66,11 @@ public class StudentService {
                 .orElseThrow(() -> new EntityNotFoundException("Student not found"));
         Exam exam = examRepository.findById(examId)
                 .orElseThrow(() -> new EntityNotFoundException("No exam found"));
+
+        if (student.getClassSchool() == null || exam.getClassSchool() == null
+                || !exam.getClassSchool().getClassId().equals(student.getClassSchool().getClassId())) {
+            throw new IllegalStateException("Student does not belong to the class assigned to this exam");
+        }
 
         LocalDateTime now = LocalDateTime.now();
 
@@ -126,12 +139,12 @@ public class StudentService {
     public SubmitExamResponse submitExam(UUID examId, SubmitExamRequest request) {
         UUID currentStudentId = SecurityUtils.getCurrentUserId();
 
-        // 1. Kiểm tra lịch sử tham gia và bài thi của sinh viên
+        // 1. Load the student's participation record and the exam
         History history = historyRepository.findByStudent_StudentIdAndExam_ExamId(currentStudentId, examId)
                 .orElseThrow(() -> new EntityNotFoundException("No exam session found for this student"));
         Exam exam = history.getExam();
 
-        // 2. Kiểm tra trạng thái Join và đã nộp chưa
+        // 2. Verify join status and that the exam has not been submitted yet
         if (!JoinStatus.JOIN.name().equals(history.getStatusJoin())) {
             throw new IllegalStateException("Student has not joined this exam");
         }
@@ -139,7 +152,7 @@ public class StudentService {
             throw new IllegalStateException("Student has already submitted this exam");
         }
 
-        // 3. Kiểm tra thời gian thi
+        // 3. Verify the submission is within the exam time window
         LocalDateTime now = LocalDateTime.now();
         if (exam.getStartAt() != null && now.isBefore(exam.getStartAt())) {
             throw new IllegalStateException("Exam hasn't started yet");
@@ -148,41 +161,53 @@ public class StudentService {
             throw new IllegalStateException("Exam is not within valid submission time");
         }
 
-        // 4. Cập nhật bảng history
+        // 4. Update the history record
         history.setStatusSubmission(SubmissionStatus.SUBMITTED.name());
         history.setSubmissionAt(now);
         history.setStatusGrading(GradingStatus.PENDING.name());
         historyRepository.save(history);
 
-        // 5. Tạo và lưu StudentAnswer
+        // 5. Create and persist the StudentAnswer
+        Integer wordCount = 0;
+        if (request.getWordCount() != null) {
+            wordCount = request.getWordCount();
+        }
+
+        String content = request.getContent();
+
         StudentAnswer answer = StudentAnswer.builder()
                 .history(history)
-                .content(request.getContent())
-                .wordCount(request.getWordCount())
+                .content(content)
+                .wordCount(wordCount)
                 .build();
 
         studentAnswerRepository.save(answer);
 
-        // 6. Kiểm tra mốc Stylometry cũ và đẩy sự kiện sang RabbitMQ
-        Optional<PreviousStylometryResponse> latestStylometryOpt = studentAnswerRepository
-                .findLatestStylometryByStudentId(currentStudentId);
+        // 6. Look up the previous Stylometry baseline and publish the event to RabbitMQ (only when the answer has content)
+        if (content != null && !content.trim().isEmpty()) {
+            Optional<PreviousStylometryResponse> latestStylometryOpt = studentAnswerRepository
+                    .findLatestStylometryByStudentId(currentStudentId);
 
-        boolean isFirstSubmission = latestStylometryOpt.isEmpty();
-        PreviousStylometryResponse previousStylometry = latestStylometryOpt.orElse(null);
+            boolean isFirstSubmission = latestStylometryOpt.isEmpty();
+            PreviousStylometryResponse previousStylometry = null;
+            if (latestStylometryOpt.isPresent()) {
+                previousStylometry = latestStylometryOpt.get();
+            }
 
-        SubmissionEventMessage message = SubmissionEventMessage.builder()
-                .answerId(answer.getAnswerId())
-                .studentId(currentStudentId)
-                .examId(exam.getExamId())
-                .questionId(request.getQuestionId())
-                .content(request.getContent())
-                .wordCount(request.getWordCount())
-                .submittedAt(now)
-                .isFirstSubmission(isFirstSubmission)
-                .previousStylometry(previousStylometry)
-                .build();
+            SubmissionEventMessage message = SubmissionEventMessage.builder()
+                    .answerId(answer.getAnswerId())
+                    .studentId(currentStudentId)
+                    .examId(exam.getExamId())
+                    .questionId(request.getQuestionId())
+                    .content(content)
+                    .wordCount(wordCount)
+                    .submittedAt(now)
+                    .isFirstSubmission(isFirstSubmission)
+                    .previousStylometry(previousStylometry)
+                    .build();
 
-        submissionProducer.sendSubmissionEvent(message);
+            submissionProducer.sendSubmissionEvent(message);
+        }
 
         return SubmitExamResponse.builder()
                 .historyId(history.getHistoryId())

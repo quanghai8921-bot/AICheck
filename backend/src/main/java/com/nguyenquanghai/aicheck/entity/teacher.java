@@ -3,6 +3,8 @@ package com.nguyenquanghai.aicheck.entity;
 import jakarta.persistence.*;
 import lombok.*;
 import java.util.UUID;
+import java.util.Set;
+import java.util.HashSet;
 
 @Entity
 @Table(name = "Teacher")
@@ -36,5 +38,14 @@ public class Teacher {
 
     @Column(name = "endYear", nullable = true)
     private Integer endAt;
+
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+        name = "teacherClass",
+        joinColumns = @JoinColumn(name = "teacherId", referencedColumnName = "teacherId"),
+        inverseJoinColumns = @JoinColumn(name = "classId", referencedColumnName = "classId")
+    )
+    @Builder.Default
+    private Set<ClassSchool> classSchools = new HashSet<>();
 
 }

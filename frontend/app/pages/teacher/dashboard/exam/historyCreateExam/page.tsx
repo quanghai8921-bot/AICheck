@@ -244,9 +244,12 @@ export default function ExamHistoryPage() {
                 (item.subjectCode && item.subjectCode.toLowerCase().includes(q)) ||
                 (item.passcode && item.passcode.toLowerCase().includes(q)) ||
                 (item.examId && item.examId.toLowerCase().includes(q)) ||
-                (item.createdBy && item.createdBy.toLowerCase().includes(q)) ||
                 (item.type && item.type.toLowerCase().includes(q))
             );
+        }).sort((a, b) => {
+            const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+            const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+            return timeB - timeA;
         });
     }, [exams, searchQuery, statusFilter]);
 
@@ -667,39 +670,6 @@ export default function ExamHistoryPage() {
                                                                 </span>
                                                             </button>
                                                         </div>
-
-                                                        {exam.questionId && (
-                                                            <div className="flex items-center gap-1">
-                                                                <span className="text-[#757682]">Câu hỏi ngân hàng:</span>
-                                                                <span className="font-mono text-[#515f74]">
-                                                                    {exam.questionId.substring(0, 8)}...
-                                                                </span>
-                                                            </div>
-                                                        )}
-
-                                                        {exam.createdBy && (
-                                                            <div className="flex items-center gap-1">
-                                                                <span className="text-[#757682]">Người tạo:</span>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() =>
-                                                                        handleCopy(
-                                                                            exam.createdBy,
-                                                                            `createdBy-${exam.examId}`
-                                                                        )
-                                                                    }
-                                                                    title="Bấm để sao chép mã người tạo"
-                                                                    className="font-mono text-[#515f74] hover:text-[#00236f] flex items-center gap-0.5"
-                                                                >
-                                                                    <span>{exam.createdBy.substring(0, 8)}...</span>
-                                                                    <span className="material-symbols-outlined text-[12px]">
-                                                                        {copiedKey === `createdBy-${exam.examId}`
-                                                                            ? "check"
-                                                                            : "content_copy"}
-                                                                    </span>
-                                                                </button>
-                                                            </div>
-                                                        )}
 
                                                         {exam.createdAt && (
                                                             <div className="flex items-center gap-1">

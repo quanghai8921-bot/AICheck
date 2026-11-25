@@ -15,5 +15,6 @@ public class CreateExamRequest {
     private String type;
     private UUID questionId;
     private UUID subjectId;
+    private UUID classId;
 
 }

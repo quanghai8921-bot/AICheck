@@ -317,11 +317,7 @@ export const DoingPage: React.FC = () => {
     }
 
     const rawContent = editorRef.current ? editorRef.current.innerText : answer;
-    const trimmedContent = rawContent.trim();
-    if (!trimmedContent) {
-      setSubmitError('Nội dung bài làm không được để trống.');
-      return;
-    }
+    const trimmedContent = rawContent ? rawContent.trim() : '';
 
     const currentWordCount = trimmedContent ? trimmedContent.split(/\s+/).length : 0;
 
@@ -776,7 +772,7 @@ export const DoingPage: React.FC = () => {
                   </button>
                   <button
                     onClick={handleFinalSubmit}
-                    disabled={isSubmitting || submitSuccess || wordCount === 0}
+                    disabled={isSubmitting || submitSuccess}
                     className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition-all shadow-md flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     type="button"
                   >

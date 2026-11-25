@@ -53,4 +53,8 @@ public class Exam {
     @JoinColumn(name = "subjectId", referencedColumnName = "subjectId", nullable = false)
     private Subject subject;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "classId", referencedColumnName = "classId", nullable = false)
+    private ClassSchool classSchool;
+
 }

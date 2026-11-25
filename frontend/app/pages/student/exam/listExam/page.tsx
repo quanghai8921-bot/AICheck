@@ -299,19 +299,26 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
   const countOpen = useMemo(() => exams.filter((e) => e.status === 'OPEN').length, [exams]);
   const countPrepare = useMemo(() => exams.filter((e) => e.status === 'PREPARE').length, [exams]);
 
-  // --- Lọc danh sách ca thi theo đúng Tab status và Tìm kiếm ---
+  // --- Lọc và sắp xếp danh sách ca thi: bài mới mở nhất lên đầu ---
   const filteredExams = useMemo(() => {
-    return exams.filter((exam) => {
-      // Bài thi có status nào thì chỉ nằm ở tab đó
-      const matchesTab = exam.status === filterTab;
-      const q = searchQuery.trim().toLowerCase();
-      const matchesSearch =
-        !q ||
-        exam.courseTitle.toLowerCase().includes(q) ||
-        exam.courseCode.toLowerCase().includes(q) ||
-        exam.classCode.toLowerCase().includes(q);
-      return matchesTab && matchesSearch;
-    });
+    return exams
+      .filter((exam) => {
+        // Bài thi có status nào thì chỉ nằm ở tab đó
+        const matchesTab = exam.status === filterTab;
+        const q = searchQuery.trim().toLowerCase();
+        const matchesSearch =
+          !q ||
+          exam.courseTitle.toLowerCase().includes(q) ||
+          exam.courseCode.toLowerCase().includes(q) ||
+          exam.classCode.toLowerCase().includes(q);
+        return matchesTab && matchesSearch;
+      })
+      .sort((a, b) => {
+        // Ưu tiên bài mới mở nhất lên đầu (startAt mới nhất trước)
+        const timeA = a.startAt ? new Date(a.startAt).getTime() : 0;
+        const timeB = b.startAt ? new Date(b.startAt).getTime() : 0;
+        return timeB - timeA;
+      });
   }, [exams, filterTab, searchQuery]);
 
   // --- Handlers ---

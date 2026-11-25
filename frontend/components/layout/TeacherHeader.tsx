@@ -10,6 +10,7 @@ interface TeacherProfileState {
     email: string;
     subjectId?: string;
     subjectCode?: string;
+    subjectName?: string;
     department: string;
     shortName: string;
 }
@@ -84,21 +85,24 @@ export default function TeacherHeader() {
             });
             return;
         }
-        const savedTeacherCode = sessionStorage.getItem('teacherCode') || '';
+        const savedTeacherCode = (sessionStorage.getItem('teacherCode') || '').toUpperCase();
+        const savedFullName = sessionStorage.getItem('fullName') || '';
         const savedProfileStr = sessionStorage.getItem('teacherProfile');
 
         // 1. Khởi tạo nhanh từ sessionStorage nếu đã có để giao diện mượt mà
         if (savedProfileStr) {
             try {
                 const cached: TeacherProfileResponse = JSON.parse(savedProfileStr);
-                const name = cached.fullName || (cached.teacherCode ? `Giảng viên ${cached.teacherCode}` : 'Giảng viên');
+                const code = (cached.teacherCode || savedTeacherCode).toUpperCase();
+                const name = cached.fullName || savedFullName || (code ? `Giảng viên ${code}` : 'Giảng viên');
                 setTeacher({
                     teacherId: cached.teacherId,
                     name,
-                    teacherCode: cached.teacherCode || savedTeacherCode,
+                    teacherCode: code,
                     email: cached.email || '',
                     subjectId: cached.subjectId,
                     subjectCode: cached.subjectCode,
+                    subjectName: cached.subjectName,
                     department: cached.subjectCode ? `Bộ môn ${cached.subjectCode}` : 'Hội đồng Chấm thi',
                     shortName: getInitials(name),
                 });
@@ -108,8 +112,8 @@ export default function TeacherHeader() {
         } else if (token) {
             const payload = decodeJwtPayload(token);
             if (payload) {
-                const code = savedTeacherCode || payload.preferred_username || '';
-                const name = payload.name || (code ? `Giảng viên ${code}` : 'Giảng viên');
+                const code = (savedTeacherCode || payload.preferred_username || '').toUpperCase();
+                const name = savedFullName || payload.name || (code ? `Giảng viên ${code}` : 'Giảng viên');
                 const email = payload.email || (code ? `${code.toLowerCase()}@school.edu.vn` : '');
                 const department = payload.department || 'Hội đồng Chấm thi';
                 setTeacher({
@@ -120,18 +124,30 @@ export default function TeacherHeader() {
                     shortName: getInitials(name),
                 });
             }
-        } else if (savedTeacherCode) {
+        } else if (savedTeacherCode || savedFullName) {
+            const name = savedFullName || `Giảng viên ${savedTeacherCode.toUpperCase()}`;
             setTeacher({
-                name: `Giảng viên ${savedTeacherCode}`,
-                teacherCode: savedTeacherCode,
-                email: `${savedTeacherCode.toLowerCase()}@school.edu.vn`,
+                name,
+                teacherCode: savedTeacherCode.toUpperCase(),
+                email: savedTeacherCode ? `${savedTeacherCode.toLowerCase()}@school.edu.vn` : '',
                 department: 'Hội đồng Chấm thi',
-                shortName: savedTeacherCode.slice(-2).toUpperCase(),
+                shortName: getInitials(name),
             });
         }
 
-        // 2. Gọi API /api/v1/teacher/profile-teacher nếu chưa có profile trong cache
-        if (token && !savedProfileStr) {
+        // 2. Gọi API /api/v1/teacher/profile-teacher nếu chưa có profile hoặc thiếu subjectName trong cache
+        let isCacheOutdated = false;
+        if (savedProfileStr) {
+            try {
+                const parsed = JSON.parse(savedProfileStr);
+                if (!parsed.subjectName) {
+                    isCacheOutdated = true;
+                }
+            } catch {
+                isCacheOutdated = true;
+            }
+        }
+        if (token && (!savedProfileStr || isCacheOutdated)) {
             getTeacherProfile()
                 .then((profile) => {
                     if (profile) {
@@ -143,6 +159,7 @@ export default function TeacherHeader() {
                             email: profile.email,
                             subjectId: profile.subjectId,
                             subjectCode: profile.subjectCode,
+                            subjectName: profile.subjectName,
                             department: profile.subjectCode ? `Bộ môn ${profile.subjectCode}` : 'Hội đồng Chấm thi',
                             shortName: getInitials(name),
                         });
@@ -180,7 +197,7 @@ export default function TeacherHeader() {
         if (typeof window !== 'undefined') {
             sessionStorage.clear();
         }
-        router.push('/pages/home');
+        router.push('/pages/auth');
     };
 
     return (
@@ -270,7 +287,7 @@ export default function TeacherHeader() {
                                     {teacher.subjectCode && (
                                         <div className="flex items-center gap-1.5 text-xs text-emerald-700 font-medium">
                                             <span className="material-symbols-outlined text-[15px] text-emerald-600">menu_book</span>
-                                            <span>Môn phụ trách: <span className="font-bold">{teacher.subjectCode}</span></span>
+                                            <span>Môn phụ trách: <span className="font-bold">{teacher.subjectCode}{teacher.subjectName ? ` - ${teacher.subjectName}` : ''}</span></span>
                                         </div>
                                     )}
                                 </div>

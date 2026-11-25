@@ -45,4 +45,8 @@ public class User {
     @Column(name = "createdAt", nullable = false)
     private LocalDateTime createdAt;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "roleId", referencedColumnName = "roleId")
+    private Role role;
+
 }

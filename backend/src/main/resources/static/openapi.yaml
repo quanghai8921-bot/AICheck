@@ -10,52 +10,23 @@ servers:
 
 paths:
   # =========================================================================
-  # 1. XÁC THỰC DÀNH CHO SINH VIÊN (STUDENT AUTHENTICATION)
+  # 1. XÁC THỰC HỆ THỐNG (AUTHENTICATION)
   # =========================================================================
-  /api/v1/auth/student/login:
+  /api/v1/auth/login:
     post:
       tags:
-        - Student - Authentication
-      summary: Đăng nhập dành cho Sinh viên (Dùng Mã sinh viên)
-      description: Sinh viên nhập mã sinh viên và mật khẩu. Backend sẽ kiểm tra và lấy Token từ Keycloak.
+        - Authentication
+      summary: Đăng nhập hệ thống (Dùng Email và Mật khẩu)
+      description: Người dùng (Admin, Giảng viên, Sinh viên) nhập email và mật khẩu để xác thực qua Keycloak Client aicheck_app-client. Trả về Access Token JWT kèm Role tương ứng.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StudentLoginRequest'
+              $ref: '#/components/schemas/LoginRequest'
       responses:
         '200':
-          description: Đăng nhập thành công, trả về Access Token
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LoginResponse'
-        '401':
-          description: Sai mã sinh viên hoặc mật khẩu
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorLoginResponse'
-
-  # =========================================================================
-  # 2. XÁC THỰC DÀNH CHO GIÁO VIÊN (TEACHER AUTHENTICATION)
-  # =========================================================================
-  /api/v1/auth/teacher/login:
-    post:
-      tags:
-        - Teacher - Authentication
-      summary: Đăng nhập dành cho Giáo viên (Dùng Mã giáo viên)
-      description: Giáo viên nhập mã giáo viên và mật khẩu. Backend sẽ kiểm tra và lấy Token từ Keycloak.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TeacherLoginRequest'
-      responses:
-        '200':
-          description: Đăng nhập thành công, trả về Access Token
+          description: Đăng nhập thành công, trả về Access Token và Role
           content:
             application/json:
               schema:
@@ -67,14 +38,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorLoginResponse'
         '401':
-          description: Sai mã giáo viên hoặc mật khẩu
+          description: Sai email hoặc mật khẩu
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorLoginResponse'
 
   # =========================================================================
-  # 3. QUÊN MẬT KHẨU & KHÔI PHỤC TÀI KHOẢN (PASSWORD RECOVERY)
+  # 2. QUÊN MẬT KHẨU & KHÔI PHỤC TÀI KHOẢN (PASSWORD RECOVERY)
   # =========================================================================
   /api/v1/auth/forgot-password:
     post:
@@ -521,33 +492,18 @@ components:
   # ĐỊNH NGHĨA CÁC ĐỐI TƯỢNG DỮ LIỆU (DTO)
   # ==========================================
   schemas:
-    # 1. Đăng nhập Sinh viên (Dùng Mã sinh viên)
-    StudentLoginRequest:
+    # 1. Đăng nhập hệ thống (Dùng Email và Password)
+    LoginRequest:
       type: object
       required:
-        - studentCode
+        - email
         - password
       properties:
-        studentCode:
+        email:
           type: string
-          example: "SV2026001"
-          description: Mã số sinh viên
-        password:
-          type: string
-          example: "123456"
-          description: Mật khẩu
-
-    # 2. Đăng nhập Giáo viên (Dùng Mã giáo viên)
-    TeacherLoginRequest:
-      type: object
-      required:
-        - teacherCode
-        - password
-      properties:
-        teacherCode:
-          type: string
-          example: "GV2026001"
-          description: Mã số giáo viên / cán bộ
+          format: email
+          example: "user@aicheck.com"
+          description: Địa chỉ email của tài khoản
         password:
           type: string
           example: "123456"
@@ -779,6 +735,7 @@ components:
         - type
         - questionId
         - subjectId
+        - classId
       properties:
         title:
           type: string
@@ -807,6 +764,11 @@ components:
           type: string
           example: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
           description: ID môn học
+        classId:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+          description: ID lớp học được chỉ định làm bài kiểm tra
 
     # 14. Phản hồi tạo bài kiểm tra thành công
     CreateExamResponse:

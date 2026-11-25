@@ -11,6 +11,7 @@ import com.nguyenquanghai.aicheck.entity.QExam;
 import com.nguyenquanghai.aicheck.entity.QHistory;
 import com.nguyenquanghai.aicheck.entity.QReportAI;
 import com.nguyenquanghai.aicheck.entity.QStudent;
+import com.nguyenquanghai.aicheck.entity.QStudentAnswer;
 import com.nguyenquanghai.aicheck.entity.QSubject;
 import com.nguyenquanghai.aicheck.entity.QUser;
 import com.querydsl.core.types.Projections;
@@ -31,9 +32,11 @@ public class HistoryRepositoryImpl implements HistoryRepositoryCustom {
         private static final QReportAI reportAI = QReportAI.reportAI;
         private static final QSubject subject = QSubject.subject;
 
-        // Giáo viên nhận bài của sinh viên nộp
+        // Teacher retrieves student submissions for an exam session
         @Override
         public List<ReceiveExamOfStudentResponse> findStudentSubmissions(UUID examId) {
+                QStudentAnswer studentAnswer = QStudentAnswer.studentAnswer;
+
                 return queryFactory
                                 .select(Projections.constructor(
                                                 ReceiveExamOfStudentResponse.class,
@@ -42,16 +45,18 @@ public class HistoryRepositoryImpl implements HistoryRepositoryCustom {
                                                 student.studentCode,
                                                 history.statusSubmission,
                                                 history.submissionAt,
+                                                history.joinAt,
                                                 reportAI.reportId,
                                                 reportAI.statusFlag))
                                 .from(history)
                                 .innerJoin(history.student, student)
-                                .where(
-                                                history.exam.examId.eq(examId))
+                                .leftJoin(studentAnswer).on(studentAnswer.history.historyId.eq(history.historyId))
+                                .leftJoin(studentAnswer.reportAI, reportAI)
+                                .where(history.exam.examId.eq(examId))
                                 .fetch();
         }
 
-        // Lịch sử giáo viên xem những bài kiểm tra mà mình đã chấm
+        // Teacher retrieves graded submission history
         @Override
         public List<HistoryGradedExamResponse> findExamGradedByTeacher(UUID historyId, UUID teacherId) {
 
@@ -70,14 +75,13 @@ public class HistoryRepositoryImpl implements HistoryRepositoryCustom {
                                 .from(history)
                                 .innerJoin(history.exam, exam)
                                 .innerJoin(history.student, student)
-                                .innerJoin(student.user, user)
                                 .where(
                                                 history.historyId.eq(historyId),
                                                 history.teacher.teacherId.eq(teacherId))
                                 .fetch();
         }
 
-        // Lịch sử sinh viên xem mình đã làm bài kiểm tra nào
+        // Student retrieves their exam participation and result history
         @Override
         public List<HistoryExamResponse> findStudentExamHistory(UUID studentId) {
                 return queryFactory
@@ -86,11 +90,13 @@ public class HistoryRepositoryImpl implements HistoryRepositoryCustom {
                                                 history.historyId,
                                                 exam.examId,
                                                 exam.title,
+                                                subject.subjectCode,
                                                 subject.subjectName,
                                                 history.score,
                                                 history.feedback,
                                                 history.statusSubmission,
-                                                history.statusGrading))
+                                                history.statusGrading,
+                                                history.submissionAt))
                                 .from(history)
                                 .innerJoin(history.exam, exam)
                                 .leftJoin(exam.subject, subject)

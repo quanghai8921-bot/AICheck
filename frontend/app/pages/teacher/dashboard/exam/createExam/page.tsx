@@ -110,7 +110,9 @@ export default function CreateExamPage() {
             const raw = sessionStorage.getItem("teacherProfile");
             if (!raw) return false;
             try {
-                setProfile(JSON.parse(raw));
+                const parsed = JSON.parse(raw);
+                if (!parsed.subjectName) return false;
+                setProfile(parsed);
                 return true;
             } catch {
                 return false;
@@ -274,8 +276,12 @@ export default function CreateExamPage() {
                                 )}
                             </div>
                             <p className="text-sm text-[#515f74] mt-1">
-                                {profile?.subjectCode ? `Môn phụ trách: ${profile.subjectCode}` : ""}
-                                {profile?.email ? `${profile?.subjectCode ? " • " : ""}${profile.email}` : ""}
+                                {profile?.subjectCode
+                                    ? `Môn phụ trách: ${profile.subjectCode}${profile.subjectName ? ` - ${profile.subjectName}` : ""}`
+                                    : ""}
+                                {profile?.email
+                                    ? `${profile?.subjectCode ? " • " : ""}${profile.email}`
+                                    : ""}
                             </p>
                         </div>
                     </div>
@@ -350,7 +356,11 @@ export default function CreateExamPage() {
                                                         type="text"
                                                         readOnly
                                                         className={`${inputClass} bg-slate-50 text-slate-600 cursor-not-allowed`}
-                                                        value={profile?.subjectCode || "Đang tải..."}
+                                                        value={
+                                                            profile?.subjectCode
+                                                                ? `${profile.subjectCode}${profile.subjectName ? ` - ${profile.subjectName}` : ""}`
+                                                                : "Đang tải..."
+                                                        }
                                                     />
                                                 </div>
                                                 <div>

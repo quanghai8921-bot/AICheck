@@ -4,6 +4,24 @@ import Header from '@/components/layout/StudentHeader';
 import { useRouter } from 'next/navigation';
 import { getStudentExamHistory, HistoryExamResponse } from '@/app/services/examService';
 
+const formatDateTime = (dateStr?: string | null) => {
+  if (!dateStr) return '';
+  try {
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return dateStr;
+    return d.toLocaleString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour12: false,
+    });
+  } catch {
+    return dateStr;
+  }
+};
+
 export const HistoryExamPage: React.FC = () => {
   const router = useRouter();
 
@@ -533,24 +551,30 @@ export const HistoryExamPage: React.FC = () => {
                                     {item.statusGrading}
                                   </span>
                                 )}
-                                {item.historyId && (
-                                  <span className="px-2.5 py-0.5 rounded-md bg-slate-50 text-slate-500 font-mono text-[11px] border border-slate-100 flex items-center gap-1">
-                                    <span className="material-symbols-outlined text-[13px]">fingerprint</span>
-                                    {item.historyId.substring(0, 8)}...
-                                  </span>
-                                )}
                               </div>
 
                               <h2 className="text-lg md:text-xl font-bold text-slate-900 tracking-tight">
-                                {item.subjectName || 'Môn học chưa xác định'}
+                                {item.subjectCode
+                                  ? `${item.subjectCode} - ${item.subjectName}`
+                                  : (item.subjectName || 'Môn học chưa xác định')}
                               </h2>
 
-                              <p className="text-xs text-slate-600 font-medium flex items-center gap-1">
-                                <span className="material-symbols-outlined text-[15px] text-[#00236f]">
-                                  assignment
-                                </span>
-                                Kỳ thi: <span className="font-semibold text-slate-800">{item.examTitle || 'Bài kiểm tra tự luận'}</span>
-                              </p>
+                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 font-medium">
+                                <p className="flex items-center gap-1">
+                                  <span className="material-symbols-outlined text-[15px] text-[#00236f]">
+                                    assignment
+                                  </span>
+                                  Kỳ thi: <span className="font-semibold text-slate-800">{item.examTitle || 'Bài kiểm tra tự luận'}</span>
+                                </p>
+                                {item.submissionAt && (
+                                  <p className="flex items-center gap-1 text-slate-500">
+                                    <span className="material-symbols-outlined text-[15px] text-slate-400">
+                                      schedule
+                                    </span>
+                                    Nộp lúc: <span className="font-semibold text-slate-700">{formatDateTime(item.submissionAt)}</span>
+                                  </p>
+                                )}
+                              </div>
                             </div>
 
                             {/* Feedback Box */}
@@ -668,7 +692,9 @@ export const HistoryExamPage: React.FC = () => {
                     Thông tin bài thi đã nộp
                   </span>
                   <span className="text-base font-bold text-slate-900">
-                    {selectedDetailExam.subjectName || 'Chi tiết bài thi'}
+                    {selectedDetailExam.subjectCode
+                      ? `${selectedDetailExam.subjectCode} - ${selectedDetailExam.subjectName}`
+                      : (selectedDetailExam.subjectName || 'Chi tiết bài thi')}
                   </span>
                 </div>
               </div>
@@ -685,12 +711,22 @@ export const HistoryExamPage: React.FC = () => {
               <div className="space-y-2 bg-slate-50 p-4 rounded-xl border border-slate-100">
                 <div className="flex justify-between py-1 border-b border-slate-200/60">
                   <span className="text-slate-500">Môn học:</span>
-                  <span className="font-bold text-slate-800">{selectedDetailExam.subjectName}</span>
+                  <span className="font-bold text-slate-800">
+                    {selectedDetailExam.subjectCode
+                      ? `${selectedDetailExam.subjectCode} - ${selectedDetailExam.subjectName}`
+                      : selectedDetailExam.subjectName}
+                  </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-slate-200/60">
                   <span className="text-slate-500">Kỳ thi:</span>
                   <span className="font-semibold text-slate-800">{selectedDetailExam.examTitle}</span>
                 </div>
+                {selectedDetailExam.submissionAt && (
+                  <div className="flex justify-between py-1 border-b border-slate-200/60">
+                    <span className="text-slate-500">Thời gian nộp:</span>
+                    <span className="font-semibold text-slate-800">{formatDateTime(selectedDetailExam.submissionAt)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between py-1 border-b border-slate-200/60">
                   <span className="text-slate-500">Điểm số:</span>
                   <span className="font-bold text-[#00236f]">
@@ -704,14 +740,6 @@ export const HistoryExamPage: React.FC = () => {
                 <div className="flex justify-between py-1 border-b border-slate-200/60">
                   <span className="text-slate-500">Trạng thái chấm:</span>
                   <span className="font-semibold text-slate-800">{selectedDetailExam.statusGrading}</span>
-                </div>
-                <div className="flex justify-between py-1 border-b border-slate-200/60 font-mono text-[11px]">
-                  <span className="text-slate-500 font-sans">Mã lịch sử (History ID):</span>
-                  <span className="text-slate-600 truncate max-w-[240px]">{selectedDetailExam.historyId}</span>
-                </div>
-                <div className="flex justify-between py-1 font-mono text-[11px]">
-                  <span className="text-slate-500 font-sans">Mã kỳ thi (Exam ID):</span>
-                  <span className="text-slate-600 truncate max-w-[240px]">{selectedDetailExam.examId}</span>
                 </div>
               </div>
 
@@ -753,7 +781,9 @@ export const HistoryExamPage: React.FC = () => {
                     Đơn phúc khảo trực tuyến
                   </span>
                   <span className="text-base font-bold text-slate-900">
-                    {selectedReviewExam.subjectName}
+                    {selectedReviewExam.subjectCode
+                      ? `${selectedReviewExam.subjectCode} - ${selectedReviewExam.subjectName}`
+                      : selectedReviewExam.subjectName}
                   </span>
                 </div>
               </div>
@@ -771,7 +801,10 @@ export const HistoryExamPage: React.FC = () => {
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex flex-col gap-1">
                 <span className="text-slate-400">Học phần đề nghị:</span>
                 <span className="font-bold text-[#00236f] text-sm">
-                  {selectedReviewExam.subjectName} - {selectedReviewExam.examTitle}
+                  {selectedReviewExam.subjectCode
+                    ? `${selectedReviewExam.subjectCode} - ${selectedReviewExam.subjectName}`
+                    : selectedReviewExam.subjectName}{' '}
+                  - {selectedReviewExam.examTitle}
                 </span>
                 <div className="flex items-center justify-between text-slate-600 pt-2 mt-1 border-t border-slate-200">
                   <span>
@@ -785,6 +818,12 @@ export const HistoryExamPage: React.FC = () => {
                     <strong className="text-slate-800">{selectedReviewExam.statusGrading}</strong>
                   </span>
                 </div>
+                {selectedReviewExam.submissionAt && (
+                  <div className="flex items-center justify-between text-slate-500 pt-1 text-[11px]">
+                    <span>Thời gian nộp:</span>
+                    <span className="font-medium text-slate-700">{formatDateTime(selectedReviewExam.submissionAt)}</span>
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-col gap-1.5">

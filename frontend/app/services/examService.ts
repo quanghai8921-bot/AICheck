@@ -49,11 +49,13 @@ export interface HistoryExamResponse {
   historyId: string;
   examId: string;
   examTitle: string;
+  subjectCode?: string;
   subjectName: string;
   score: number | null;
   feedback: string | null;
   statusSubmission: string;
   statusGrading: string;
+  submissionAt?: string;
 }
 
 /**

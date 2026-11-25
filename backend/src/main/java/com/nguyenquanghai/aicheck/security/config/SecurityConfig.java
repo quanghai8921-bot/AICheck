@@ -87,6 +87,10 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/student/**")
                 .hasAnyRole("STUDENT")
 
+                // API for Admin
+                .requestMatchers("/api/v1/admin/**")
+                .hasAnyRole("ADMIN", "ADMINISTRATOR")
+
                 .requestMatchers("/api/v1/internal/**")
                 .hasRole("INTERNAL_SERVICE")
 
@@ -128,6 +132,21 @@ public class SecurityConfig {
 
                     for (String roleName : roles) {
                         authorities.add(new SimpleGrantedAuthority("ROLE_" + roleName.toUpperCase()));
+                    }
+                }
+
+                // Read the 'resource_access' part for Client Roles (e.g. aicheck_app-client)
+                Map<String, Object> resourceAccess = jwt.getClaim("resource_access");
+                if (resourceAccess != null) {
+                    for (Map.Entry<String, Object> entry : resourceAccess.entrySet()) {
+                        if (entry.getValue() instanceof Map<?, ?> clientMap) {
+                            Object rolesObj = clientMap.get("roles");
+                            if (rolesObj instanceof List<?> clientRoles) {
+                                for (Object r : clientRoles) {
+                                    authorities.add(new SimpleGrantedAuthority("ROLE_" + r.toString().toUpperCase()));
+                                }
+                            }
+                        }
                     }
                 }
 

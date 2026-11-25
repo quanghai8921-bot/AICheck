@@ -63,7 +63,7 @@ public class StudentController {
         return ResponseEntity.ok(listQuestion);
     }
 
-    // Sinh viên nộp bài thi
+    // Student submits the exam
     @PostMapping("/exams/{examId}/submit")
     public ResponseEntity<SubmitExamResponse> submitExam(
             @PathVariable UUID examId,

@@ -13,6 +13,8 @@ public interface ExamRepositoryCustom {
 
     List<ListExamResponse> findExamOpenedOrPrepared();
 
+    List<ListExamResponse> findExamOpenedOrPreparedByClassId(UUID classId);
+
     QuestionResponse questionForExam(UUID examId);
 
 }

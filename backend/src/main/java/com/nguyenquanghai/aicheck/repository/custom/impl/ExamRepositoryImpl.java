@@ -51,6 +51,7 @@ public class ExamRepositoryImpl implements ExamRepositoryCustom {
                                 .innerJoin(exam.subject, subject)
                                 .where(
                                                 exam.teacher.teacherId.eq(teacherId))
+                                .orderBy(exam.createdAt.desc())
                                 .fetch();
         }
 
@@ -74,6 +75,32 @@ public class ExamRepositoryImpl implements ExamRepositoryCustom {
                                 .where(
                                                 exam.status.in(ExamStatus.OPEN.name(),
                                                                 ExamStatus.PREPARE.name()))
+                                .orderBy(exam.startAt.desc())
+                                .fetch();
+        }
+
+        // Which exams are currently open or about to open for student's class
+        @Override
+        public List<ListExamResponse> findExamOpenedOrPreparedByClassId(UUID classId) {
+                return queryFactory
+                                .select(Projections.constructor(
+                                                ListExamResponse.class,
+                                                exam.examId,
+                                                exam.title,
+                                                exam.type,
+                                                exam.startAt,
+                                                exam.endAt,
+                                                exam.status,
+                                                subject.subjectId,
+                                                subject.subjectCode,
+                                                subject.subjectName))
+                                .from(exam)
+                                .innerJoin(exam.subject, subject)
+                                .where(
+                                                exam.classSchool.classId.eq(classId),
+                                                exam.status.in(ExamStatus.OPEN.name(),
+                                                                ExamStatus.PREPARE.name()))
+                                .orderBy(exam.startAt.desc())
                                 .fetch();
         }
 

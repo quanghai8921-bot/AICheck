@@ -8,8 +8,8 @@ const nextConfig = {
     return [
       {
         source: '/',
-        destination: '/pages/home',
-        permanent: true, // Chuyển hướng vĩnh viễn (308 redirect)
+        destination: '/pages/auth',
+        permanent: false,
       },
     ];
   },

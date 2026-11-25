@@ -14,4 +14,5 @@ public class TeacherProfileResponse {
     private String email;
     private UUID subjectId;
     private String subjectCode;
+    private String subjectName;
 }

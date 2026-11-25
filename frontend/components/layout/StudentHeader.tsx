@@ -61,24 +61,26 @@ export default function Header({
         if (typeof window !== 'undefined') {
             const token = sessionStorage.getItem('accessToken');
             const code = sessionStorage.getItem('studentCode');
+            const savedFullName = sessionStorage.getItem('fullName');
             if (token) {
                 setHasLoggedIn(true);
                 const payload = decodeJwtPayload(token);
                 if (payload) {
-                    const name = payload.name || (code ? `Thí sinh ${code}` : 'Thí sinh');
-                    const studentId = code || payload.preferred_username || '---';
+                    const name = savedFullName || payload.name || (code ? `Thí sinh ${code.toUpperCase()}` : 'Thí sinh');
+                    const studentId = (code || payload.preferred_username || '---').toUpperCase();
                     setDisplayUser({
                         name,
                         studentId,
-                        department: payload.department || 'Khảo Thí Trực Tuyến',
+                        department: payload.department || '',
                         shortName: getInitials(name),
                     });
-                } else if (code) {
+                } else if (savedFullName || code) {
+                    const name = savedFullName || `Thí sinh ${code?.toUpperCase()}`;
                     setDisplayUser({
-                        name: `Thí sinh ${code}`,
-                        studentId: code,
-                        department: 'Khảo Thí Trực Tuyến',
-                        shortName: code.slice(-2).toUpperCase(),
+                        name,
+                        studentId: (code || '---').toUpperCase(),
+                        department: '',
+                        shortName: getInitials(name),
                     });
                 }
             } else {
@@ -102,7 +104,7 @@ export default function Header({
         if (onLogout) {
             onLogout();
         } else {
-            router.push('/pages/home');
+            router.push('/pages/auth');
         }
     };
 
@@ -167,7 +169,9 @@ export default function Header({
                                             </div>
                                             <div className="flex flex-col min-w-0 text-xs">
                                                 <span className="font-bold text-slate-900 truncate">{displayUser.name}</span>
-                                                <span className="text-slate-500 truncate">{displayUser.department}</span>
+                                                {displayUser.department && displayUser.department !== 'Khảo Thí Trực Tuyến' && (
+                                                    <span className="text-slate-500 truncate">{displayUser.department}</span>
+                                                )}
                                                 <span className="font-semibold text-[#00236f]">MSSV: {displayUser.studentId}</span>
                                             </div>
                                         </div>

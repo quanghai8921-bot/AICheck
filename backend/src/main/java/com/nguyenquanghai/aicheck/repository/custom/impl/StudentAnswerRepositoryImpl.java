@@ -29,7 +29,7 @@ public class StudentAnswerRepositoryImpl implements StudentAnswerRepositoryCusto
         private static final QStylometry stylometry = QStylometry.stylometry;
         private static final QHistory history = QHistory.history;
 
-        // Trong bài kiểm tra đó sinh viên trả lời ra sao và bản báo cáo AI tương ứng
+        // Teacher inspects student answer content alongside the generated AI analysis report
         @Override
         public List<DetailAnswerOfStudentResponse> TeacherViewAnswerOfStudent(UUID historyId) {
                 return queryFactory
@@ -49,13 +49,13 @@ public class StudentAnswerRepositoryImpl implements StudentAnswerRepositoryCusto
                                                 reportAI.stylometry.express))
                                 .from(studentAnswer)
                                 .leftJoin(studentAnswer.reportAI, reportAI)
-                                .innerJoin(reportAI.stylometry, stylometry)
+                                .leftJoin(reportAI.stylometry, stylometry)
                                 .where(
                                                 studentAnswer.history.historyId.eq(historyId))
                                 .fetch();
         }
 
-        // Kiểm tra sinh viên đã có mốc văn phong (Stylometry) nào được lưu hay chưa
+        // Check whether the student already has a stored writing-style (Stylometry) baseline
         @Override
         public boolean existsStylometryByStudentId(UUID studentId) {
                 Integer result = queryFactory
@@ -71,7 +71,7 @@ public class StudentAnswerRepositoryImpl implements StudentAnswerRepositoryCusto
                 return result != null;
         }
 
-        // Lấy mốc phân tích Stylometry gần nhất của sinh viên
+        // Retrieve the student's most recent Stylometry baseline
         @Override
         public Optional<PreviousStylometryResponse> findLatestStylometryByStudentId(UUID studentId) {
                 PreviousStylometryResponse response = queryFactory

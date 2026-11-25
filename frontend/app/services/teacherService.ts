@@ -7,6 +7,7 @@ export interface TeacherProfileResponse {
   email: string;
   subjectId: string;
   subjectCode: string;
+  subjectName?: string;
 }
 
 export interface BankQuestionResponse {

@@ -20,10 +20,12 @@ import com.nguyenquanghai.aicheck.dto.response.teacher.HistoryCreateExamResponse
 import com.nguyenquanghai.aicheck.dto.response.teacher.TeacherProfileResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.UpdateStatusExamResponse;
 import com.nguyenquanghai.aicheck.entity.BankQuestion;
+import com.nguyenquanghai.aicheck.entity.ClassSchool;
 import com.nguyenquanghai.aicheck.entity.Exam;
 import com.nguyenquanghai.aicheck.entity.Subject;
 import com.nguyenquanghai.aicheck.entity.Teacher;
 import com.nguyenquanghai.aicheck.repository.BankQuestionRepository;
+import com.nguyenquanghai.aicheck.repository.ClassSchoolRepository;
 import com.nguyenquanghai.aicheck.repository.ExamRepository;
 import com.nguyenquanghai.aicheck.repository.SubjectRepository;
 import com.nguyenquanghai.aicheck.repository.TeacherRepository;
@@ -39,6 +41,7 @@ public class TeacherService {
     private final TeacherRepository teacherRepository;
     private final SubjectRepository subjectRepository;
     private final ExamRepository examRepository;
+    private final ClassSchoolRepository classSchoolRepository;
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -54,6 +57,19 @@ public class TeacherService {
 
         Teacher teacher = teacherRepository.findById(currentTeacherId)
                 .orElseThrow(() -> new EntityNotFoundException("Teacher not found"));
+
+        if (request.getClassId() == null) {
+            throw new IllegalArgumentException("classId must not be null");
+        }
+
+        ClassSchool classSchool = classSchoolRepository.findById(request.getClassId())
+                .orElseThrow(() -> new EntityNotFoundException("Class not found"));
+
+        boolean isAssigned = teacher.getClassSchools().stream()
+                .anyMatch(c -> c.getClassId().equals(request.getClassId()));
+        if (!isAssigned) {
+            throw new IllegalArgumentException("Teacher is not assigned to this class");
+        }
 
         LocalDateTime now = LocalDateTime.now();
         if (!request.getEndAt().isAfter(request.getStartAt())) {
@@ -86,6 +102,7 @@ public class TeacherService {
                 .passcode(passcode)
                 .bankQuestion(question)
                 .subject(subject)
+                .classSchool(classSchool)
                 .build();
         Exam saved = examRepository.save(exam);
 
@@ -150,7 +167,7 @@ public class TeacherService {
 
         return UpdateStatusExamResponse.builder()
                 .examId(examId)
-                .message("Cập nhật trạng thái thành công")
+                .message("Exam status updated successfully")
                 .build();
     }
 

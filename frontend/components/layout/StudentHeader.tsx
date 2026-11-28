@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useEffect } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
+import { decodeJwtPayload, getJwtFullName } from '@/app/utils/jwt';
 
 interface HeaderProps {
     // Cho phép truyền trạng thái đăng nhập từ layout/page hoặc Context/Redux
@@ -15,21 +16,6 @@ interface HeaderProps {
     showNav?: boolean;
     onlyTitle?: boolean;
 }
-
-// Helper giải mã JWT Token có hỗ trợ Unicode UTF-8 (Tiếng Việt)
-const decodeJwtPayload = (token: string) => {
-    try {
-        const base64Url = token.split('.')[1];
-        if (!base64Url) return null;
-        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-        const binaryStr = atob(base64);
-        const bytes = Uint8Array.from(binaryStr, (c) => c.charCodeAt(0));
-        return JSON.parse(new TextDecoder('utf-8').decode(bytes));
-    } catch (e) {
-        console.error('Lỗi giải mã token UTF-8:', e);
-        return null;
-    }
-};
 
 const getInitials = (fullName: string) => {
     if (!fullName) return 'TS';
@@ -65,24 +51,15 @@ export default function Header({
             if (token) {
                 setHasLoggedIn(true);
                 const payload = decodeJwtPayload(token);
-                if (payload) {
-                    const name = savedFullName || payload.name || (code ? `Thí sinh ${code.toUpperCase()}` : 'Thí sinh');
-                    const studentId = (code || payload.preferred_username || '---').toUpperCase();
-                    setDisplayUser({
-                        name,
-                        studentId,
-                        department: payload.department || '',
-                        shortName: getInitials(name),
-                    });
-                } else if (savedFullName || code) {
-                    const name = savedFullName || `Thí sinh ${code?.toUpperCase()}`;
-                    setDisplayUser({
-                        name,
-                        studentId: (code || '---').toUpperCase(),
-                        department: '',
-                        shortName: getInitials(name),
-                    });
-                }
+                const jwtName = getJwtFullName(payload);
+                const cleanSavedName = savedFullName && !savedFullName.includes('@') ? savedFullName : '';
+                const name = cleanSavedName || jwtName || 'Sinh viên';
+                setDisplayUser({
+                    name,
+                    studentId: (code || '---').toUpperCase(),
+                    department: (payload?.department as string) || '',
+                    shortName: getInitials(name),
+                });
             } else {
                 setHasLoggedIn(false);
             }
@@ -153,7 +130,7 @@ export default function Header({
                                             {displayUser.name}
                                         </span>
                                         <span className="text-[10px] text-slate-500 leading-tight">
-                                            MSSV: {displayUser.studentId}
+                                            Sinh viên
                                         </span>
                                     </div>
                                     <span className="material-symbols-outlined text-slate-500 text-[20px]">
@@ -168,11 +145,10 @@ export default function Header({
                                                 <span className="material-symbols-outlined text-[22px]">school</span>
                                             </div>
                                             <div className="flex flex-col min-w-0 text-xs">
+                                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                                    Tài khoản Sinh viên
+                                                </span>
                                                 <span className="font-bold text-slate-900 truncate">{displayUser.name}</span>
-                                                {displayUser.department && displayUser.department !== 'Khảo Thí Trực Tuyến' && (
-                                                    <span className="text-slate-500 truncate">{displayUser.department}</span>
-                                                )}
-                                                <span className="font-semibold text-[#00236f]">MSSV: {displayUser.studentId}</span>
                                             </div>
                                         </div>
                                         <div className="flex flex-col gap-0.5 text-xs">

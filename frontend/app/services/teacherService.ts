@@ -16,6 +16,11 @@ export interface BankQuestionResponse {
   subjectId: string;
 }
 
+export interface TeacherClassResponse {
+  classId: string;
+  classCode: string;
+}
+
 export type ExamType = 'EXAM' | 'QUIZ' | 'HOMEWORK';
 
 export interface CreateExamRequest {
@@ -25,7 +30,7 @@ export interface CreateExamRequest {
   endAt: string;
   type: ExamType;
   questionId: string;
-  subjectId: string;
+  classId: string;
 }
 
 export interface CreateExamResponse {
@@ -88,6 +93,21 @@ export async function getBankQuestions(): Promise<BankQuestionResponse[]> {
 
   if (!response.ok) {
     await throwApiError(response, 'Không thể tải ngân hàng câu hỏi');
+  }
+
+  return response.json();
+}
+
+/**
+ * Lấy danh sách lớp học mà giảng viên đang phụ trách (xác định từ JWT)
+ */
+export async function getTeacherClasses(): Promise<TeacherClassResponse[]> {
+  const response = await fetchWithAuth('/api/v1/teacher/classes', {
+    method: 'GET',
+  });
+
+  if (!response.ok) {
+    await throwApiError(response, 'Không thể tải danh sách lớp học phụ trách');
   }
 
   return response.json();

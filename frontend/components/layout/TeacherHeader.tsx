@@ -2,6 +2,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { getTeacherProfile, TeacherProfileResponse } from '@/app/services/teacherService';
+import { decodeJwtPayload, getJwtFullName } from '@/app/utils/jwt';
 
 interface TeacherProfileState {
     teacherId?: string;
@@ -14,21 +15,6 @@ interface TeacherProfileState {
     department: string;
     shortName: string;
 }
-
-// Helper giải mã JWT Token có hỗ trợ Unicode UTF-8 (Tiếng Việt)
-const decodeJwtPayload = (token: string) => {
-    try {
-        const base64Url = token.split('.')[1];
-        if (!base64Url) return null;
-        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-        const binaryStr = atob(base64);
-        const bytes = Uint8Array.from(binaryStr, (c) => c.charCodeAt(0));
-        return JSON.parse(new TextDecoder('utf-8').decode(bytes));
-    } catch (e) {
-        console.error('Lỗi giải mã token UTF-8:', e);
-        return null;
-    }
-};
 
 // Helper trích xuất chữ cái đầu viết tắt cho avatar
 const getInitials = (fullName: string) => {
@@ -112,10 +98,10 @@ export default function TeacherHeader() {
         } else if (token) {
             const payload = decodeJwtPayload(token);
             if (payload) {
-                const code = (savedTeacherCode || payload.preferred_username || '').toUpperCase();
-                const name = savedFullName || payload.name || (code ? `Giảng viên ${code}` : 'Giảng viên');
-                const email = payload.email || (code ? `${code.toLowerCase()}@school.edu.vn` : '');
-                const department = payload.department || 'Hội đồng Chấm thi';
+                const code = (savedTeacherCode || '').toUpperCase();
+                const name = savedFullName || getJwtFullName(payload) || 'Giảng viên';
+                const email = payload.email || '';
+                const department = (payload.department as string) || 'Hội đồng Chấm thi';
                 setTeacher({
                     name,
                     teacherCode: code,
@@ -174,7 +160,7 @@ export default function TeacherHeader() {
                     }
                 })
                 .catch((error) => {
-                    console.error('Lỗi tải thông tin giáo viên từ API /api/v1/teacher/profile-teacher:', error);
+                    console.warn('Không tìm thấy hồ sơ giảng viên trong CSDL:', error instanceof Error ? error.message : error);
                 });
         }
     }, [pathname]);
@@ -256,9 +242,7 @@ export default function TeacherHeader() {
                                     {teacher.name}
                                 </span>
                                 <span className="text-xs text-[#515f74] leading-tight">
-                                    {teacher.teacherCode
-                                        ? `${teacher.teacherCode}${teacher.subjectCode ? ` • Môn: ${teacher.subjectCode}` : ` • ${teacher.department}`}`
-                                        : teacher.department}
+                                    Giảng viên
                                 </span>
                             </div>
                             <span className={`material-symbols-outlined text-[#515f74] text-[20px] transition-transform duration-200 ${isDropdownOpen ? 'rotate-180 text-[#00236f]' : ''}`}>
@@ -272,24 +256,10 @@ export default function TeacherHeader() {
                                 <div className="px-4 py-3 border-b border-slate-100 flex flex-col gap-1">
                                     <span className="text-[11px] text-slate-400 font-bold uppercase tracking-wider">Tài khoản Giảng viên</span>
                                     <span className="text-sm font-bold text-[#00236f] truncate">{teacher.name}</span>
-                                    {teacher.email && (
-                                        <div className="flex items-center gap-1.5 text-xs text-[#515f74]">
-                                            <span className="material-symbols-outlined text-[15px] text-slate-400">mail</span>
-                                            <span className="truncate">{teacher.email}</span>
-                                        </div>
-                                    )}
-                                    {teacher.teacherCode && (
-                                        <div className="flex items-center gap-1.5 text-xs text-[#00236f] font-semibold">
-                                            <span className="material-symbols-outlined text-[15px] text-[#00236f]">badge</span>
-                                            <span>Mã GV: {teacher.teacherCode}</span>
-                                        </div>
-                                    )}
-                                    {teacher.subjectCode && (
-                                        <div className="flex items-center gap-1.5 text-xs text-emerald-700 font-medium">
-                                            <span className="material-symbols-outlined text-[15px] text-emerald-600">menu_book</span>
-                                            <span>Môn phụ trách: <span className="font-bold">{teacher.subjectCode}{teacher.subjectName ? ` - ${teacher.subjectName}` : ''}</span></span>
-                                        </div>
-                                    )}
+                                    <div className="flex items-center gap-1.5 text-xs text-emerald-700 font-semibold">
+                                        <span className="material-symbols-outlined text-[15px] text-emerald-600">verified_user</span>
+                                        <span>Vai trò: GIẢNG VIÊN</span>
+                                    </div>
                                 </div>
 
                                 <div className="border-t border-slate-100 pt-1">

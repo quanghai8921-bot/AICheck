@@ -1,13 +1,16 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { decodeJwtPayload, getJwtFullName } from "@/app/utils/jwt";
 import {
     BankQuestionResponse,
     CreateExamResponse,
     ExamType,
+    TeacherClassResponse,
     TeacherProfileResponse,
     createExam,
     getBankQuestions,
+    getTeacherClasses,
     getTeacherProfile,
 } from "@/app/services/teacherService";
 
@@ -73,6 +76,10 @@ export default function CreateExamPage() {
     // Form: Bước 1
     const [title, setTitle] = useState("");
     const [examType, setExamType] = useState<ExamType>("EXAM");
+    const [assignedClasses, setAssignedClasses] = useState<TeacherClassResponse[]>([]);
+    const [selectedClassId, setSelectedClassId] = useState<string>("");
+    const [isLoadingClasses, setIsLoadingClasses] = useState(true);
+    const [classesError, setClassesError] = useState<string | null>(null);
 
     // Form: Bước 2 (Cấu hình thời gian bắt đầu và kết thúc riêng biệt)
     const [initialSchedule] = useState(getDefaultSchedule);
@@ -92,6 +99,20 @@ export default function CreateExamPage() {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [submitError, setSubmitError] = useState<string | null>(null);
     const [createdExam, setCreatedExam] = useState<CreateExamResponse | null>(null);
+    const [fallbackTeacherName, setFallbackTeacherName] = useState<string>("");
+
+    useEffect(() => {
+        const savedName = sessionStorage.getItem("fullName");
+        if (savedName && !savedName.includes("@")) {
+            setFallbackTeacherName(savedName);
+            return;
+        }
+        const token = sessionStorage.getItem("accessToken");
+        if (token) {
+            const jwtName = getJwtFullName(decodeJwtPayload(token));
+            if (jwtName) setFallbackTeacherName(jwtName);
+        }
+    }, []);
 
     // Ngày tối thiểu được phép chọn cho ngày bắt đầu (hôm nay)
     const minStartDate = useMemo(() => formatDateStr(new Date()), []);
@@ -125,7 +146,7 @@ export default function CreateExamPage() {
                     setProfile(p);
                     sessionStorage.setItem("teacherProfile", JSON.stringify(p));
                 })
-                .catch((err) => console.error("Không thể tải hồ sơ giảng viên:", err));
+                .catch((err) => console.warn("Không thể tải hồ sơ giảng viên:", err instanceof Error ? err.message : err));
         }
 
         window.addEventListener("teacher-profile-updated", loadFromCache);
@@ -150,6 +171,34 @@ export default function CreateExamPage() {
         loadQuestions();
     }, [loadQuestions]);
 
+    // ---- Tải danh sách lớp học giảng viên phụ trách ----
+    const loadAssignedClasses = useCallback(async () => {
+        setIsLoadingClasses(true);
+        setClassesError(null);
+        try {
+            const data = await getTeacherClasses();
+            const list = data ?? [];
+            setAssignedClasses(list);
+            setSelectedClassId((prev) =>
+                prev && list.some((c) => c.classId === prev)
+                    ? prev
+                    : list.length > 0
+                    ? list[0].classId
+                    : ""
+            );
+        } catch (err) {
+            setClassesError(
+                err instanceof Error ? err.message : "Không thể tải danh sách lớp học phụ trách"
+            );
+        } finally {
+            setIsLoadingClasses(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        loadAssignedClasses();
+    }, [loadAssignedClasses]);
+
     // Đánh số câu hỏi theo thứ tự trả về để hiển thị
     const indexedQuestions = useMemo(
         () => questions.map((q, i) => ({ ...q, index: i + 1 })),
@@ -166,11 +215,11 @@ export default function CreateExamPage() {
 
     // ---- Kiểm tra dữ liệu & Validate thời gian đồng bộ với Backend ----
     const validate = (): string | null => {
-        if (!profile?.subjectId) {
-            return "Không xác định được môn học phụ trách của giảng viên.";
-        }
         if (!title.trim()) {
             return "Vui lòng nhập tiêu đề bài kiểm tra.";
+        }
+        if (!selectedClassId) {
+            return "Vui lòng chọn lớp học áp dụng cho bài kiểm tra.";
         }
         if (!startDate || !startTime) {
             return "Vui lòng chọn đầy đủ ngày và giờ bắt đầu ca thi.";
@@ -220,7 +269,7 @@ export default function CreateExamPage() {
                 endAt: toLocalDateTime(endDate, endTime),
                 type: examType,
                 questionId: selectedQuestionId!,
-                subjectId: profile!.subjectId,
+                classId: selectedClassId,
             });
             setCreatedExam(result);
         } catch (err) {
@@ -267,7 +316,10 @@ export default function CreateExamPage() {
                         <div>
                             <div className="flex items-center gap-2 flex-wrap">
                                 <h1 className="font-['Plus_Jakarta_Sans'] text-2xl lg:text-3xl text-[#00236f] tracking-tight font-bold">
-                                    Xin chào Giảng viên{profile?.fullName ? `, ${profile.fullName}` : ""}
+                                    Xin chào Giảng viên
+                                    {profile?.fullName || fallbackTeacherName
+                                        ? ` ${profile?.fullName || fallbackTeacherName}`
+                                        : ""}
                                 </h1>
                                 {profile?.teacherCode && (
                                     <span className="px-2.5 py-0.5 rounded-full bg-[#dce9ff] text-[#444651] text-xs font-semibold">
@@ -275,14 +327,12 @@ export default function CreateExamPage() {
                                     </span>
                                 )}
                             </div>
-                            <p className="text-sm text-[#515f74] mt-1">
-                                {profile?.subjectCode
-                                    ? `Môn phụ trách: ${profile.subjectCode}${profile.subjectName ? ` - ${profile.subjectName}` : ""}`
-                                    : ""}
-                                {profile?.email
-                                    ? `${profile?.subjectCode ? " • " : ""}${profile.email}`
-                                    : ""}
-                            </p>
+                            {profile?.subjectCode && (
+                                <p className="text-sm text-[#515f74] mt-1">
+                                    Môn phụ trách: {profile.subjectCode}
+                                    {profile.subjectName ? ` - ${profile.subjectName}` : ""}
+                                </p>
+                            )}
                         </div>
                     </div>
                 </section>
@@ -362,6 +412,36 @@ export default function CreateExamPage() {
                                                                 : "Đang tải..."
                                                         }
                                                     />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-semibold text-[#515f74] mb-1">
+                                                        Lớp học áp dụng *
+                                                    </label>
+                                                    <select
+                                                        className={inputClass}
+                                                        value={selectedClassId}
+                                                        onChange={(e) => setSelectedClassId(e.target.value)}
+                                                        disabled={isLoadingClasses || assignedClasses.length === 0}
+                                                    >
+                                                        {isLoadingClasses ? (
+                                                            <option value="">Đang tải danh sách lớp...</option>
+                                                        ) : assignedClasses.length === 0 ? (
+                                                            <option value="">
+                                                                Chưa có lớp học nào được phân công
+                                                            </option>
+                                                        ) : (
+                                                            assignedClasses.map((cls) => (
+                                                                <option key={cls.classId} value={cls.classId}>
+                                                                    Lớp {cls.classCode}
+                                                                </option>
+                                                            ))
+                                                        )}
+                                                    </select>
+                                                    {classesError && (
+                                                        <p className="text-[11px] text-red-600 mt-1">
+                                                            {classesError}
+                                                        </p>
+                                                    )}
                                                 </div>
                                                 <div>
                                                     <label className="block text-xs font-semibold text-[#515f74] mb-1">
@@ -516,11 +596,10 @@ export default function CreateExamPage() {
                                                             <div
                                                                 key={q.questionId}
                                                                 onClick={() => setSelectedQuestionId(q.questionId)}
-                                                                className={`p-3 rounded-xl border transition-all cursor-pointer ${
-                                                                    isSelected
+                                                                className={`p-3 rounded-xl border transition-all cursor-pointer ${isSelected
                                                                         ? "bg-[#dce9ff]/60 border-[#00236f] ring-1 ring-[#00236f]"
                                                                         : "bg-white border-slate-200 hover:border-blue-300"
-                                                                }`}
+                                                                    }`}
                                                             >
                                                                 <div className="flex items-center justify-between mb-1.5">
                                                                     <span className="text-[11px] font-bold text-[#00236f] px-2 py-0.5 rounded bg-blue-100/70">

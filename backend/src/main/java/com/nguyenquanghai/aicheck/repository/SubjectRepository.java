@@ -10,4 +10,6 @@ import java.util.Optional;
 
 public interface SubjectRepository extends JpaRepository<Subject, UUID>, SubjectRepositoryCustom{
     Optional<Subject> findBySubjectCode(String subjectCode);
+
+    boolean existsBySubjectCodeIgnoreCase(String subjectCode);
 }

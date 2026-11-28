@@ -4,6 +4,7 @@ import com.nguyenquanghai.aicheck.dto.response.ErrorLoginResponse;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.time.LocalDateTime;
 
@@ -32,6 +34,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorLoginResponse> handleKeycloakHttpException(HttpStatusCodeException ex,
             HttpServletRequest request) {
         HttpStatusCode upstreamStatus = ex.getStatusCode();
+        String responseBody = ex.getResponseBodyAsString();
+        if (responseBody != null && responseBody.toLowerCase().contains("account disabled")) {
+            return buildError(HttpStatus.FORBIDDEN,
+                    "Tài khoản của bạn đã bị khóa hoặc tạm ngưng. Vui lòng liên hệ quản trị viên.", request);
+        }
         if (upstreamStatus.value() == HttpStatus.UNAUTHORIZED.value()
                 || upstreamStatus.value() == HttpStatus.BAD_REQUEST.value()) {
             return buildError(HttpStatus.UNAUTHORIZED,
@@ -84,6 +91,34 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorLoginResponse> handleTypeMismatch(MethodArgumentTypeMismatchException ex,
             HttpServletRequest request) {
         return buildError(HttpStatus.BAD_REQUEST, "Invalid value for parameter '" + ex.getName() + "'.", request);
+    }
+
+    // Database constraint violations (e.g. UNIQUE, FOREIGN KEY)
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorLoginResponse> handleDataIntegrityViolation(DataIntegrityViolationException ex,
+            HttpServletRequest request) {
+        Throwable rootCause = ex.getMostSpecificCause();
+        String detail = rootCause.getMessage();
+        if (detail != null) {
+            String lowerDetail = detail.toLowerCase();
+            if (lowerDetail.contains("duplicate key") || lowerDetail.contains("unique")) {
+                return buildError(HttpStatus.CONFLICT,
+                        "Dữ liệu đã tồn tại trong hệ thống. Vui lòng kiểm tra lại.", request);
+            }
+            if (lowerDetail.contains("foreign key")) {
+                return buildError(HttpStatus.CONFLICT,
+                        "Không thể thực hiện thao tác do dữ liệu đang được liên kết.", request);
+            }
+        }
+        return buildError(HttpStatus.CONFLICT,
+                "Dữ liệu vi phạm ràng buộc của hệ thống. Vui lòng kiểm tra lại.", request);
+    }
+
+    // Uploaded file exceeds configured max-file-size / max-request-size
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorLoginResponse> handleMaxUploadSize(MaxUploadSizeExceededException ex,
+            HttpServletRequest request) {
+        return buildError(HttpStatus.BAD_REQUEST, "Uploaded file exceeds the maximum allowed size.", request);
     }
 
     // Fallback for everything else

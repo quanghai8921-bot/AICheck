@@ -183,7 +183,8 @@ public class StudentService {
 
         studentAnswerRepository.save(answer);
 
-        // 6. Look up the previous Stylometry baseline and publish the event to RabbitMQ (only when the answer has content)
+        // 6. Look up the previous Stylometry baseline and publish the event to RabbitMQ
+        // (only when the answer has content)
         if (content != null && !content.trim().isEmpty()) {
             Optional<PreviousStylometryResponse> latestStylometryOpt = studentAnswerRepository
                     .findLatestStylometryByStudentId(currentStudentId);
@@ -224,5 +225,5 @@ public class StudentService {
         UUID currentStudentId = SecurityUtils.getCurrentUserId();
         return historyRepository.findStudentExamHistory(currentStudentId);
     }
-    
+
 }

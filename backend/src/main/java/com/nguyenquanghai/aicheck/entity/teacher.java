@@ -41,7 +41,7 @@ public class Teacher {
 
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
-        name = "teacherClass",
+        name = "TeacherClass",
         joinColumns = @JoinColumn(name = "teacherId", referencedColumnName = "teacherId"),
         inverseJoinColumns = @JoinColumn(name = "classId", referencedColumnName = "classId")
     )

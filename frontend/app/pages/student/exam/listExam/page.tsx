@@ -3,6 +3,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Header from '@/components/layout/StudentHeader';
 import { exitFullscreenSafely, isInFullscreen } from '@/app/utils/fullscreen';
+import { decodeJwtPayload, getJwtFullName } from '@/app/utils/jwt';
 import {
   getStudentActiveExams,
   verifyExamPasscode,
@@ -46,7 +47,7 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
   const [exams, setExams] = useState<ExamSession[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [studentCode, setStudentCode] = useState<string>('Sinh viên');
+  const [studentName, setStudentName] = useState<string>('Sinh viên');
 
   // Filter Tab: chỉ có đúng 2 tab tương ứng 2 status: OPEN và PREPARE
   const [filterTab, setFilterTab] = useState<'OPEN' | 'PREPARE'>('OPEN');
@@ -155,9 +156,14 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
     }
 
     const token = typeof window !== 'undefined' ? sessionStorage.getItem('accessToken') : null;
-    const savedStudentCode = typeof window !== 'undefined' ? sessionStorage.getItem('studentCode') : null;
-    if (savedStudentCode) {
-      setStudentCode(savedStudentCode);
+    const savedFullName = typeof window !== 'undefined' ? sessionStorage.getItem('fullName') : null;
+    if (savedFullName && !savedFullName.includes('@')) {
+      setStudentName(savedFullName);
+    } else if (token) {
+      const jwtName = getJwtFullName(decodeJwtPayload(token));
+      if (jwtName) {
+        setStudentName(jwtName);
+      }
     }
 
     if (!token) {
@@ -420,34 +426,32 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className={`pointer-events-auto flex items-start gap-3 p-3.5 rounded-2xl shadow-xl border animate-in slide-in-from-top-3 fade-in duration-200 transition-all ${
-              toast.type === 'warning'
+            className={`pointer-events-auto flex items-start gap-3 p-3.5 rounded-2xl shadow-xl border animate-in slide-in-from-top-3 fade-in duration-200 transition-all ${toast.type === 'warning'
                 ? 'bg-amber-50 border-amber-200 text-amber-900'
                 : toast.type === 'success'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : toast.type === 'error'
-                ? 'bg-rose-50 border-rose-200 text-rose-900'
-                : 'bg-blue-50 border-blue-200 text-blue-900'
-            }`}
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : toast.type === 'error'
+                    ? 'bg-rose-50 border-rose-200 text-rose-900'
+                    : 'bg-blue-50 border-blue-200 text-blue-900'
+              }`}
           >
             <span
-              className={`material-symbols-outlined text-[20px] shrink-0 mt-0.5 ${
-                toast.type === 'warning'
+              className={`material-symbols-outlined text-[20px] shrink-0 mt-0.5 ${toast.type === 'warning'
                   ? 'text-amber-600'
                   : toast.type === 'success'
-                  ? 'text-emerald-600'
-                  : toast.type === 'error'
-                  ? 'text-rose-600'
-                  : 'text-blue-600'
-              }`}
+                    ? 'text-emerald-600'
+                    : toast.type === 'error'
+                      ? 'text-rose-600'
+                      : 'text-blue-600'
+                }`}
             >
               {toast.type === 'warning'
                 ? 'warning'
                 : toast.type === 'success'
-                ? 'check_circle'
-                : toast.type === 'error'
-                ? 'error'
-                : 'info'}
+                  ? 'check_circle'
+                  : toast.type === 'error'
+                    ? 'error'
+                    : 'info'}
             </span>
             <p className="text-xs font-semibold leading-relaxed flex-1">{toast.message}</p>
             <button
@@ -465,10 +469,16 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
       <Header
         isLoggedIn={true}
         user={{
-          name: studentCode,
-          studentId: studentCode,
-          department: "Thí sinh dự thi",
-          shortName: studentCode.slice(0, 2).toUpperCase()
+          name: studentName,
+          studentId: "",
+          department: "Sinh viên",
+          shortName: studentName
+            .trim()
+            .split(/\s+/)
+            .slice(-2)
+            .map((w) => w[0])
+            .join("")
+            .toUpperCase() || "SV"
         }}
         onLogout={() => {
           if (typeof window !== 'undefined') {
@@ -496,10 +506,10 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
                   </span>
                 </div>
                 <h1 className="text-2xl md:text-3xl font-bold text-[#00236f] tracking-tight mt-1">
-                  Xin chào, {studentCode}
+                  Xin chào {studentName}
                 </h1>
                 <p className="text-xs md:text-sm text-slate-500">
-                  MSSV: <span className="font-semibold text-slate-800">{studentCode}</span> • Lịch thi tập trung trực tuyến
+                  Lịch thi tập trung trực tuyến
                 </p>
               </div>
 
@@ -563,20 +573,18 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
               <button
                 type="button"
                 onClick={() => setFilterTab('OPEN')}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                  filterTab === 'OPEN'
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${filterTab === 'OPEN'
                     ? 'bg-white text-emerald-800 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/40'
-                }`}
+                  }`}
               >
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                 <span>Đang mở đề</span>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                    filterTab === 'OPEN'
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${filterTab === 'OPEN'
                       ? 'bg-emerald-100 text-emerald-800'
                       : 'bg-slate-300/70 text-slate-700'
-                  }`}
+                    }`}
                 >
                   {countOpen}
                 </span>
@@ -586,22 +594,20 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
               <button
                 type="button"
                 onClick={() => setFilterTab('PREPARE')}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                  filterTab === 'PREPARE'
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${filterTab === 'PREPARE'
                     ? 'bg-white text-amber-800 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/40'
-                }`}
+                  }`}
               >
                 <span className="material-symbols-outlined text-[16px] text-amber-500">
                   lock_clock
                 </span>
                 <span>Sắp mở</span>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                    filterTab === 'PREPARE'
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${filterTab === 'PREPARE'
                       ? 'bg-amber-100 text-amber-800'
                       : 'bg-slate-300/70 text-slate-700'
-                  }`}
+                    }`}
                 >
                   {countPrepare}
                 </span>
@@ -643,11 +649,10 @@ export const ListExamPage: React.FC<ListExamPageProps> = ({ onNavigateToStudent,
                 filteredExams.map((exam) => (
                   <article
                     key={exam.id}
-                    className={`bg-white rounded-2xl border p-6 relative overflow-hidden transition-all duration-300 ${
-                      exam.status === 'OPEN'
+                    className={`bg-white rounded-2xl border p-6 relative overflow-hidden transition-all duration-300 ${exam.status === 'OPEN'
                         ? 'border-blue-200 shadow-md hover:shadow-lg'
                         : 'border-slate-200 shadow-sm opacity-90 hover:opacity-100'
-                    }`}
+                      }`}
                   >
                     {/* Top Accent Gradient cho card đang mở */}
                     {exam.status === 'OPEN' && (

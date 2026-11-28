@@ -16,9 +16,9 @@ import lombok.*;
 public class StudentAnswer {
     @Id
     @Column(name = "answerId", nullable = false)
-    private UUID answerId; 
+    private UUID answerId;
 
-    @MapsId 
+    @MapsId
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "answerId", referencedColumnName = "historyId", nullable = false)
     private History history;

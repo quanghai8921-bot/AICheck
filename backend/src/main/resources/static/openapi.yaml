@@ -233,12 +233,36 @@ paths:
   # =========================================================================
   # 6. QUẢN LÝ KỲ THI DÀNH CHO GIÁO VIÊN (TEACHER EXAM MANAGEMENT)
   # =========================================================================
+  /api/v1/teacher/classes:
+    get:
+      tags:
+        - Teacher - Exam
+      summary: Lấy danh sách lớp học giảng viên đang phụ trách
+      description: Trả về danh sách các lớp học (`ClassSchool`) được phân công cho giảng viên đang đăng nhập (xác định từ JWT), sắp xếp theo `classCode` tăng dần.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Lấy danh sách lớp học thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminClassSchoolResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Giảng viên)
+        '404':
+          description: Không tìm thấy giảng viên
+
   /api/v1/teacher/create-exam:
     post:
       tags:
         - Teacher - Exam
       summary: Tạo mới bài kiểm tra
-      description: Giảng viên khởi tạo bài kiểm tra tự luận mới từ câu hỏi trong ngân hàng câu hỏi.
+      description: Giảng viên khởi tạo bài kiểm tra tự luận mới từ câu hỏi trong ngân hàng câu hỏi. Hệ thống tự động lấy môn học (`Subject`) phụ trách của giảng viên từ JWT và kiểm tra `questionId` phải thuộc đúng môn học đó, đồng thời `classId` phải nằm trong danh sách lớp giảng viên phụ trách.
       security:
         - BearerAuth: []
       requestBody:
@@ -255,13 +279,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/CreateExamResponse'
         '400':
-          description: Dữ liệu nhập vào không hợp lệ hoặc thiếu thông tin
+          description: Dữ liệu nhập vào không hợp lệ, lớp không thuộc phân công của giảng viên, hoặc câu hỏi không thuộc môn học giảng viên phụ trách
         '401':
           description: Chưa đăng nhập hoặc Token hết hạn
         '403':
           description: Không có quyền truy cập (Chỉ dành cho Giảng viên)
         '404':
-          description: Không tìm thấy Môn học, Câu hỏi hoặc Giảng viên
+          description: Không tìm thấy Lớp học, Câu hỏi hoặc Giảng viên
 
   /api/v1/teacher/history/create-exam:
     get:
@@ -476,6 +500,799 @@ paths:
           description: Không có quyền truy cập (Chỉ dành cho Giảng viên)
         '404':
           description: Không tìm thấy giảng viên
+
+  # =========================================================================
+  # 9. QUẢN TRỊ - IMPORT SINH VIÊN TỪ EXCEL (ADMIN - STUDENT IMPORT)
+  # =========================================================================
+  /api/v1/admin/students/import:
+    post:
+      tags:
+        - Admin - Student Import
+      summary: Import danh sách sinh viên từ file Excel (.xlsx)
+      description: |
+        Admin upload file `.xlsx` để tạo hàng loạt tài khoản sinh viên (bảng `User` + `Student`).
+
+        **Cấu trúc file (sheet đầu tiên, dòng 1 là header, dữ liệu từ dòng 2):**
+
+        | Cột | Header | Bắt buộc | Ràng buộc |
+        |---|---|---|---|
+        | A | fullName | ✔ | Không rỗng |
+        | B | dateOfBirth | ✔ | `dd/MM/yyyy` hoặc ô kiểu Date |
+        | C | phoneNumber | ✔ | Đúng 10 chữ số (giữ số 0 đầu) |
+        | D | email | ✔ | Đúng định dạng, không trùng trong file/DB |
+        | E | sex | ✔ | `MALE` \| `FEMALE` |
+        | F | identificationCard | ✔ | 9 hoặc 12 chữ số, không trùng |
+        | G | address | ✔ | Không rỗng |
+        | H | status | ✖ | Bỏ qua – hệ thống gán `ACTIVE` |
+        | I | createdAt | ✖ | Bỏ qua – hệ thống gán thời điểm import |
+        | J | roleId | ✖ | Bỏ qua – hệ thống gán role `STUDENT` |
+        | K | studentCode | ✔ | Tối đa 10 ký tự, không trùng |
+        | L | majorId | ✔ | UUID tồn tại trong bảng `Major` |
+        | M | semester | ✔ | Số nguyên ≥ 1 |
+        | N | startYear | ✔ | Số nguyên 4 chữ số |
+        | O | endYear | ✔ | Số nguyên, > startYear |
+        | P | classId | ✖ | UUID tồn tại trong `ClassSchool`, hoặc rỗng / `null` |
+
+        **Cơ chế xử lý:** đọc theo **tên header** (không phụ thuộc thứ tự cột), validate toàn bộ file trước (bao gồm kiểm tra trùng DB và Keycloak).
+        - Nếu có bất kỳ dòng lỗi → không tạo tài khoản Keycloak, không ghi DB (all-or-nothing), trả về `422` kèm danh sách lỗi.
+        - `dryRun=true` → chỉ validate, không tạo tài khoản Keycloak và không ghi DB.
+        - Khi hợp lệ (`dryRun=false`): đăng ký từng tài khoản lên **Keycloak** (email + mật khẩu tạm thời là `fullName` không dấu, viết liền, in thường, bắt buộc đổi mật khẩu lần đầu; gán Realm Role `STUDENT`), lấy UUID do Keycloak sinh ra gán vào `User.userId` / `Student.studentId` rồi mới lưu vào DB trong một transaction. Nếu lưu DB thất bại, hệ thống tự động xóa các tài khoản vừa tạo trên Keycloak (compensating rollback).
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: dryRun
+          in: query
+          required: false
+          description: Chỉ kiểm tra dữ liệu, không lưu vào DB
+          schema:
+            type: boolean
+            default: false
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ImportStudentRequest'
+            encoding:
+              file:
+                contentType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+      responses:
+        '200':
+          description: Import (hoặc dry-run) thành công, toàn bộ dòng hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportStudentResponse'
+        '400':
+          description: File rỗng, sai định dạng (không phải .xlsx), thiếu cột header bắt buộc hoặc vượt quá kích thước cho phép
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+        '422':
+          description: File đúng cấu trúc nhưng có dòng dữ liệu không hợp lệ – không dòng nào được lưu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportStudentResponse'
+
+  # =========================================================================
+  # 10. QUẢN TRỊ - IMPORT GIẢNG VIÊN TỪ EXCEL (ADMIN - TEACHER IMPORT)
+  # =========================================================================
+  /api/v1/admin/teachers/import:
+    post:
+      tags:
+        - Admin - Teacher Import
+      summary: Import danh sách giảng viên từ file Excel (.xlsx)
+      description: |
+        Admin upload file `.xlsx` để tạo hàng loạt tài khoản giảng viên (Keycloak + bảng `User` + `Teacher`).
+
+        **Cấu trúc file (sheet đầu tiên, dòng 1 là header, dữ liệu từ dòng 2):**
+
+        | Cột | Header | Bắt buộc | Ràng buộc |
+        |---|---|---|---|
+        | A | fullName | ✔ | Không rỗng |
+        | B | dateOfBirth | ✔ | `dd/MM/yyyy` hoặc ô kiểu Date |
+        | C | phoneNumber | ✔ | Đúng 10 chữ số (giữ số 0 đầu) |
+        | D | email | ✔ | Đúng định dạng, không trùng trong file/DB/Keycloak |
+        | E | sex | ✔ | `MALE` \| `FEMALE` |
+        | F | identificationCard | ✔ | 9 hoặc 12 chữ số, không trùng |
+        | G | address | ✔ | Không rỗng |
+        | H | status | ✖ | Bỏ qua – hệ thống gán `ACTIVE` |
+        | I | createdAt | ✖ | Bỏ qua – hệ thống gán thời điểm import |
+        | J | roleId | ✖ | Bỏ qua – hệ thống gán role `TEACHER` |
+        | K | teacherCode | ✔ | Tối đa 10 ký tự, không trùng |
+        | L | subjectId | ✔ | UUID tồn tại trong bảng `Subject` |
+        | M | experience | ✔ | Số nguyên ≥ 0 |
+        | N | startYear | ✔ | Số nguyên 4 chữ số |
+        | O | endYear | ✖ | Số nguyên 4 chữ số (> startYear), hoặc rỗng / `null` |
+
+        **Cơ chế xử lý:** đọc theo **tên header** (không phụ thuộc thứ tự cột), validate toàn bộ file trước (bao gồm kiểm tra trùng DB và Keycloak).
+        - Nếu có bất kỳ dòng lỗi → không tạo tài khoản Keycloak, không ghi DB (all-or-nothing), trả về `422` kèm danh sách lỗi.
+        - `dryRun=true` → chỉ validate, không tạo tài khoản Keycloak và không ghi DB.
+        - Khi hợp lệ (`dryRun=false`): đăng ký từng tài khoản lên **Keycloak** (email + mật khẩu tạm thời là `fullName` không dấu, viết liền, in thường, bắt buộc đổi mật khẩu lần đầu; gán Realm Role `TEACHER`), lấy UUID do Keycloak sinh ra gán vào `User.userId` / `Teacher.teacherId` rồi mới lưu vào DB trong một transaction. Nếu lưu DB thất bại, hệ thống tự động xóa các tài khoản vừa tạo trên Keycloak (compensating rollback).
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: dryRun
+          in: query
+          required: false
+          description: Chỉ kiểm tra dữ liệu, không tạo tài khoản Keycloak và không lưu vào DB
+          schema:
+            type: boolean
+            default: false
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ImportTeacherRequest'
+            encoding:
+              file:
+                contentType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+      responses:
+        '200':
+          description: Import (hoặc dry-run) thành công, toàn bộ dòng hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportTeacherResponse'
+        '400':
+          description: File rỗng, sai định dạng (không phải .xlsx), thiếu cột header bắt buộc hoặc vượt quá kích thước cho phép
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+        '422':
+          description: File đúng cấu trúc nhưng có dòng dữ liệu không hợp lệ – không dòng nào được lưu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportTeacherResponse'
+
+  # =========================================================================
+  # 11. QUẢN TRỊ - DANH SÁCH SINH VIÊN & GIẢNG VIÊN (ADMIN - USER LIST)
+  # =========================================================================
+  /api/v1/admin/students:
+    get:
+      tags:
+        - Admin - User Management
+      summary: Lấy danh sách sinh viên có phân trang (mới nhất lên đầu)
+      description: Trả về danh sách sinh viên (join Student + User + Major + ClassSchool) sắp xếp giảm dần theo thời gian tạo (`createdAt DESC`). Mặc định 10 dòng/trang.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          description: Số trang (bắt đầu từ 0)
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: size
+          in: query
+          required: false
+          description: Số dòng mỗi trang (mặc định 10, tối đa 100)
+          schema:
+            type: integer
+            default: 10
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Lấy danh sách sinh viên thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminStudentPageResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+
+  /api/v1/admin/teachers:
+    get:
+      tags:
+        - Admin - User Management
+      summary: Lấy danh sách giảng viên có phân trang (mới nhất lên đầu)
+      description: Trả về danh sách giảng viên (join Teacher + User + Subject) sắp xếp giảm dần theo thời gian tạo (`createdAt DESC`). Mặc định 10 dòng/trang.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          description: Số trang (bắt đầu từ 0)
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: size
+          in: query
+          required: false
+          description: Số dòng mỗi trang (mặc định 10, tối đa 100)
+          schema:
+            type: integer
+            default: 10
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Lấy danh sách giảng viên thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminTeacherPageResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+
+  /api/v1/admin/users/{userId}/status:
+    patch:
+      tags:
+        - Admin - User Management
+      summary: Cập nhật trạng thái tài khoản người dùng (ACTIVE / INACTIVE / LOCKED)
+      description: |
+        Cập nhật trạng thái `User.status` đồng bộ với **Keycloak**:
+        - `ACTIVE`: bật `enabled = true` trên Keycloak (cho phép đăng nhập lại).
+        - `LOCKED` hoặc `INACTIVE`: tắt `enabled = false` trên Keycloak (chặn cấp token mới) và gọi `logout()` để thu hồi toàn bộ session đang mở.
+        - Chặn Admin tự khóa/tạm ngưng chính tài khoản của mình (`400`).
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          description: UUID của người dùng (trùng Keycloak userId)
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserStatusRequest'
+      responses:
+        '200':
+          description: Cập nhật trạng thái thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateUserStatusResponse'
+        '400':
+          description: Trạng thái không hợp lệ hoặc Admin cố gắng tự khóa chính mình
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+        '404':
+          description: Không tìm thấy người dùng
+
+  /api/v1/admin/classes:
+    get:
+      tags:
+        - Admin - User Management
+      summary: Lấy danh sách tất cả lớp học (ClassSchool)
+      description: Trả về danh sách các lớp học hiện có trong hệ thống (sắp xếp theo `classCode` tăng dần).
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Lấy danh sách lớp học thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminClassSchoolResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+
+    post:
+      tags:
+        - Admin - User Management
+      summary: Tạo lớp học mới (ClassSchool)
+      description: Admin tạo một lớp học mới trong hệ thống. Hệ thống tự động loại bỏ khoảng trắng đầu/cuối, chuyển `classCode` sang chữ in hoa và kiểm tra trùng lặp (không phân biệt hoa thường).
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateClassSchoolRequest'
+      responses:
+        '201':
+          description: Tạo lớp học mới thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminClassSchoolResponse'
+        '400':
+          description: Mã lớp học không hợp lệ (rỗng, vượt quá 10 ký tự) hoặc đã tồn tại trong hệ thống
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorLoginResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+
+  /api/v1/admin/majors:
+    get:
+      tags:
+        - Admin - User Management
+      summary: Lấy danh sách tất cả ngành học (Major)
+      description: Trả về danh sách các ngành học hiện có trong hệ thống (sắp xếp theo `majorCode` tăng dần).
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Lấy danh sách ngành học thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminMajorResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+
+    post:
+      tags:
+        - Admin - User Management
+      summary: Tạo ngành học mới (Major)
+      description: Admin tạo một ngành học mới trong hệ thống. Hệ thống tự động loại bỏ khoảng trắng đầu/cuối, chuyển `majorCode` sang chữ in hoa và kiểm tra trùng lặp (không phân biệt hoa thường).
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMajorRequest'
+      responses:
+        '201':
+          description: Tạo ngành học mới thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminMajorResponse'
+        '400':
+          description: Mã ngành hoặc tên ngành không hợp lệ, hoặc mã ngành đã tồn tại
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorLoginResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+
+  /api/v1/admin/majors/{majorId}/students:
+    get:
+      tags:
+        - Admin - User Management
+      summary: Lấy danh sách sinh viên theo ngành học (majorId)
+      description: Trả về danh sách sinh viên thuộc ngành `majorId` (join `Student` + `User` + `Major` + `ClassSchool`), sắp xếp mới nhất lên đầu, có phân trang (mặc định 10 dòng/trang).
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: majorId
+          in: path
+          required: true
+          description: UUID của ngành học (Major)
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          required: false
+          description: Số trang (bắt đầu từ 0)
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: size
+          in: query
+          required: false
+          description: Số dòng mỗi trang (mặc định 10, tối đa 100)
+          schema:
+            type: integer
+            default: 10
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Lấy danh sách sinh viên theo ngành thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminStudentPageResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+
+  /api/v1/admin/students/assign-class:
+    patch:
+      tags:
+        - Admin - User Management
+      summary: Gán lớp học (classId) cho danh sách sinh viên
+      description: Cập nhật cột `classId` trong bảng `Student` cho một hoặc nhiều sinh viên đã chọn.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignClassToStudentsRequest'
+      responses:
+        '200':
+          description: Phân lớp thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignClassToStudentsResponse'
+        '400':
+          description: Dữ liệu đầu vào không hợp lệ
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+        '404':
+          description: Không tìm thấy lớp học hoặc sinh viên
+
+  /api/v1/admin/teachers/{teacherId}/classes:
+    get:
+      tags:
+        - Admin - User Management
+      summary: Lấy danh sách lớp học đã phân công cho giảng viên
+      description: Trả về danh sách các lớp học (`ClassSchool`) mà giảng viên `teacherId` đang phụ trách (bảng `teacherClass`), sắp xếp theo `classCode` tăng dần.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: teacherId
+          in: path
+          required: true
+          description: UUID của giảng viên (Teacher)
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Lấy danh sách lớp học của giảng viên thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminClassSchoolResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+        '404':
+          description: Không tìm thấy giảng viên
+
+    put:
+      tags:
+        - Admin - User Management
+      summary: Gán (đồng bộ) danh sách lớp học phụ trách cho giảng viên
+      description: Cập nhật toàn bộ danh sách lớp học (`ClassSchool`) mà giảng viên `teacherId` phụ trách trong bảng trung gian `teacherClass`. Truyền mảng rỗng `[]` để gỡ toàn bộ lớp khỏi giảng viên.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: teacherId
+          in: path
+          required: true
+          description: UUID của giảng viên (Teacher)
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignClassesToTeacherRequest'
+      responses:
+        '200':
+          description: Phân công lớp cho giảng viên thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignClassesToTeacherResponse'
+        '400':
+          description: Dữ liệu đầu vào không hợp lệ
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+        '404':
+          description: Không tìm thấy giảng viên hoặc một trong các lớp học
+
+  /api/v1/admin/majors/{majorId}/subjects:
+    get:
+      tags:
+        - Admin - Question Bank
+      summary: Lấy danh sách môn học thuộc một ngành học (majorId)
+      description: Trả về danh sách các môn học (`Subject`) đã được gán cho ngành `majorId` (bảng trung gian `SubjectMajor`), sắp xếp theo `subjectCode` tăng dần.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: majorId
+          in: path
+          required: true
+          description: UUID của ngành học (Major)
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Lấy danh sách môn học theo ngành thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminSubjectResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+        '404':
+          description: Không tìm thấy ngành học
+
+    put:
+      tags:
+        - Admin - Question Bank
+      summary: Gán (đồng bộ) danh sách môn học cho ngành học
+      description: Cập nhật toàn bộ danh sách môn học (`Subject`) thuộc ngành `majorId` trong bảng trung gian `SubjectMajor`. Truyền mảng rỗng `[]` để gỡ toàn bộ môn học khỏi ngành.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: majorId
+          in: path
+          required: true
+          description: UUID của ngành học (Major)
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignSubjectsToMajorRequest'
+      responses:
+        '200':
+          description: Gán môn học cho ngành thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignSubjectsToMajorResponse'
+        '400':
+          description: Dữ liệu đầu vào không hợp lệ
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+        '404':
+          description: Không tìm thấy ngành học hoặc một trong các môn học
+
+  # =========================================================================
+  # 11. QUẢN TRỊ - NGÂN HÀNG CÂU HỎI & MÔN HỌC (ADMIN - QUESTION BANK)
+  # =========================================================================
+  /api/v1/admin/subjects:
+    get:
+      tags:
+        - Admin - Question Bank
+      summary: Lấy danh sách tất cả môn học (Subject)
+      description: Trả về danh sách các môn học hiện có trong hệ thống (sắp xếp theo `subjectCode` tăng dần).
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Lấy danh sách môn học thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminSubjectResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+
+    post:
+      tags:
+        - Admin - Question Bank
+      summary: Tạo môn học mới (Subject)
+      description: Admin tạo một môn học mới trong hệ thống. Hệ thống tự động loại bỏ khoảng trắng đầu/cuối, chuyển `subjectCode` sang chữ in hoa và kiểm tra trùng lặp (không phân biệt hoa thường).
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSubjectRequest'
+      responses:
+        '201':
+          description: Tạo môn học mới thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSubjectResponse'
+        '400':
+          description: Mã môn hoặc tên môn không hợp lệ, hoặc mã môn đã tồn tại
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorLoginResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+
+  /api/v1/admin/subjects/{subjectId}/questions:
+    get:
+      tags:
+        - Admin - Question Bank
+      summary: Lấy danh sách câu hỏi theo môn học (subjectId)
+      description: Trả về danh sách câu hỏi trong ngân hàng câu hỏi thuộc môn `subjectId`, sắp xếp mới nhất lên đầu (`createdAt` giảm dần), có phân trang (mặc định 10 dòng/trang).
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: subjectId
+          in: path
+          required: true
+          description: UUID của môn học (Subject)
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          required: false
+          description: Số trang (bắt đầu từ 0)
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: size
+          in: query
+          required: false
+          description: Số dòng mỗi trang (mặc định 10, tối đa 100)
+          schema:
+            type: integer
+            default: 10
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Lấy danh sách câu hỏi theo môn học thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminBankQuestionPageResponse'
+        '400':
+          description: subjectId không đúng định dạng UUID
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+        '404':
+          description: Không tìm thấy môn học
+
+    post:
+      tags:
+        - Admin - Question Bank
+      summary: Tạo câu hỏi mới theo môn học (subjectId)
+      description: Admin thêm một câu hỏi mới vào ngân hàng câu hỏi của môn `subjectId`. Hệ thống tự động chuẩn hóa khoảng trắng đầu/cuối và kiểm tra trùng lặp nội dung (không phân biệt hoa thường) trong cùng môn học.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: subjectId
+          in: path
+          required: true
+          description: UUID của môn học (Subject)
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBankQuestionRequest'
+      responses:
+        '201':
+          description: Tạo câu hỏi mới thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminBankQuestionResponse'
+        '400':
+          description: Nội dung câu hỏi rỗng hoặc bị trùng lặp trong cùng môn học
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorLoginResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+        '404':
+          description: Không tìm thấy môn học
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorLoginResponse'
+
+  /api/v1/admin/questions/{questionId}:
+    patch:
+      tags:
+        - Admin - Question Bank
+      summary: Sửa nội dung câu hỏi trong ngân hàng câu hỏi
+      description: Admin cập nhật `content` của câu hỏi theo `questionId` (tự động chuẩn hóa khoảng trắng đầu/cuối).
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: questionId
+          in: path
+          required: true
+          description: UUID của câu hỏi (BankQuestion)
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBankQuestionRequest'
+      responses:
+        '200':
+          description: Cập nhật nội dung câu hỏi thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminBankQuestionResponse'
+        '400':
+          description: Nội dung câu hỏi rỗng hoặc questionId không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorLoginResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (Chỉ dành cho Admin)
+        '404':
+          description: Không tìm thấy câu hỏi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorLoginResponse'
 
 components:
   # ==========================================
@@ -734,7 +1551,6 @@ components:
         - endAt
         - type
         - questionId
-        - subjectId
         - classId
       properties:
         title:
@@ -759,16 +1575,12 @@ components:
           type: string
           format: uuid
           example: "d3b07384-d113-4f44-96f7-bca888d3a111"
-          description: ID câu hỏi trong ngân hàng câu hỏi (UUID)
-        subjectId:
-          type: string
-          example: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-          description: ID môn học
+          description: ID câu hỏi trong ngân hàng câu hỏi (UUID, phải thuộc đúng môn học của giảng viên)
         classId:
           type: string
           format: uuid
           example: "550e8400-e29b-41d4-a716-446655440000"
-          description: ID lớp học được chỉ định làm bài kiểm tra
+          description: ID lớp học được chỉ định làm bài kiểm tra (phải thuộc danh sách lớp giảng viên phụ trách)
 
     # 14. Phản hồi tạo bài kiểm tra thành công
     CreateExamResponse:
@@ -1188,3 +2000,598 @@ components:
           example: "CS201"
           description: Mã môn học
 
+
+    # 24. Import sinh viên từ Excel - Request
+    ImportStudentRequest:
+      type: object
+      required:
+        - file
+      properties:
+        file:
+          type: string
+          format: binary
+          description: File Excel (.xlsx) chứa danh sách sinh viên theo cấu trúc mẫu
+
+    # 25. Import sinh viên từ Excel - Response
+    ImportStudentResponse:
+      type: object
+      properties:
+        fileName:
+          type: string
+          example: "students_k2026.xlsx"
+        dryRun:
+          type: boolean
+          example: false
+          description: true nếu chỉ validate, không lưu DB
+        totalRows:
+          type: integer
+          example: 8
+          description: Tổng số dòng dữ liệu (không tính header, bỏ qua dòng trống)
+        successCount:
+          type: integer
+          example: 6
+          description: Số dòng hợp lệ (đã lưu nếu dryRun=false và không có lỗi)
+        failedCount:
+          type: integer
+          example: 2
+          description: Số dòng bị lỗi
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportRowError'
+        importedStudents:
+          type: array
+          description: Danh sách sinh viên đã được tạo (rỗng nếu dryRun hoặc có lỗi)
+          items:
+            $ref: '#/components/schemas/ImportedStudentItem'
+
+    ImportRowError:
+      type: object
+      properties:
+        rowNumber:
+          type: integer
+          example: 4
+          description: Số dòng trong file Excel (tính cả header, khớp với số dòng admin thấy trên Excel)
+        studentCode:
+          type: string
+          example: "AI190023"
+        field:
+          type: string
+          example: "email"
+          description: Tên cột bị lỗi
+        value:
+          type: string
+          example: "admin_1@"
+          description: Giá trị gây lỗi
+        message:
+          type: string
+          example: "Email không đúng định dạng"
+
+    ImportedStudentItem:
+      type: object
+      properties:
+        studentId:
+          type: string
+          format: uuid
+          example: "4fa85f64-5717-4562-b3fc-2c963f66afa6"
+        studentCode:
+          type: string
+          example: "AI190054"
+        fullName:
+          type: string
+          example: "Nguyễn Quang Hải"
+        email:
+          type: string
+          format: email
+          example: "quanghai8@gmail.com"
+
+    # 26. Import giảng viên từ Excel - Request
+    ImportTeacherRequest:
+      type: object
+      required:
+        - file
+      properties:
+        file:
+          type: string
+          format: binary
+          description: File Excel (.xlsx) chứa danh sách giảng viên theo cấu trúc mẫu
+
+    # 27. Import giảng viên từ Excel - Response
+    ImportTeacherResponse:
+      type: object
+      properties:
+        fileName:
+          type: string
+          example: "teachers_2026.xlsx"
+        dryRun:
+          type: boolean
+          example: false
+          description: true nếu chỉ validate, không tạo tài khoản Keycloak và không lưu DB
+        totalRows:
+          type: integer
+          example: 3
+          description: Tổng số dòng dữ liệu (không tính header, bỏ qua dòng trống)
+        successCount:
+          type: integer
+          example: 3
+          description: Số dòng hợp lệ (đã lưu nếu dryRun=false và không có lỗi)
+        failedCount:
+          type: integer
+          example: 0
+          description: Số dòng bị lỗi
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportTeacherRowError'
+        importedTeachers:
+          type: array
+          description: Danh sách giảng viên đã được tạo (rỗng nếu dryRun hoặc có lỗi)
+          items:
+            $ref: '#/components/schemas/ImportedTeacherItem'
+
+    ImportTeacherRowError:
+      type: object
+      properties:
+        rowNumber:
+          type: integer
+          example: 2
+          description: Số dòng trong file Excel (tính cả header, khớp với số dòng admin thấy trên Excel)
+        teacherCode:
+          type: string
+          example: "IS100"
+        field:
+          type: string
+          example: "email"
+          description: Tên cột bị lỗi
+        value:
+          type: string
+          example: "quangminh@"
+          description: Giá trị gây lỗi
+        message:
+          type: string
+          example: "Email không đúng định dạng"
+
+    ImportedTeacherItem:
+      type: object
+      properties:
+        teacherId:
+          type: string
+          format: uuid
+          example: "4fa85f64-5717-4562-b3fc-2c963f66afa6"
+        teacherCode:
+          type: string
+          example: "IS100"
+        fullName:
+          type: string
+          example: "Nguyễn Quang Minh"
+        email:
+          type: string
+          format: email
+          example: "quangminh@gmail.com"
+
+    # 28. Danh sách sinh viên phân trang cho Admin
+    AdminStudentPageResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminStudentResponse'
+        page:
+          type: integer
+          example: 0
+        size:
+          type: integer
+          example: 10
+        totalElements:
+          type: integer
+          format: int64
+          example: 25
+        totalPages:
+          type: integer
+          example: 3
+
+    AdminStudentResponse:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+        dateOfBirth:
+          type: string
+          format: date-time
+        phoneNumber:
+          type: string
+        email:
+          type: string
+        sex:
+          type: string
+        identificationCard:
+          type: string
+        address:
+          type: string
+        status:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        studentCode:
+          type: string
+        majorId:
+          type: string
+          format: uuid
+        majorCode:
+          type: string
+        majorName:
+          type: string
+        semester:
+          type: integer
+        startYear:
+          type: integer
+        endYear:
+          type: integer
+        classId:
+          type: string
+          format: uuid
+          nullable: true
+        classCode:
+          type: string
+          nullable: true
+
+    # 29. Danh sách giảng viên phân trang cho Admin
+    AdminTeacherPageResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminTeacherResponse'
+        page:
+          type: integer
+          example: 0
+        size:
+          type: integer
+          example: 10
+        totalElements:
+          type: integer
+          format: int64
+          example: 12
+        totalPages:
+          type: integer
+          example: 2
+
+    AdminTeacherResponse:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+        dateOfBirth:
+          type: string
+          format: date-time
+        phoneNumber:
+          type: string
+        email:
+          type: string
+        sex:
+          type: string
+        identificationCard:
+          type: string
+        address:
+          type: string
+        status:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        teacherCode:
+          type: string
+        subjectId:
+          type: string
+          format: uuid
+        subjectCode:
+          type: string
+        subjectName:
+          type: string
+        experience:
+          type: integer
+        startYear:
+          type: integer
+        endYear:
+          type: integer
+          nullable: true
+
+    # 30. Cập nhật trạng thái tài khoản người dùng
+    UpdateUserStatusRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE, LOCKED]
+          example: LOCKED
+
+    UpdateUserStatusResponse:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+        email:
+          type: string
+        previousStatus:
+          type: string
+          example: ACTIVE
+        status:
+          type: string
+          example: LOCKED
+        keycloakEnabled:
+          type: boolean
+          example: false
+
+    # 31. Thông tin lớp học (ClassSchool) cho Admin
+    AdminClassSchoolResponse:
+      type: object
+      properties:
+        classId:
+          type: string
+          format: uuid
+        classCode:
+          type: string
+          example: "SE1901"
+
+    # 31b. Request tạo lớp học mới (ClassSchool)
+    CreateClassSchoolRequest:
+      type: object
+      required:
+        - classCode
+      properties:
+        classCode:
+          type: string
+          minLength: 1
+          maxLength: 10
+          example: "SE1901"
+          description: Mã lớp học (không được để trống, tối đa 10 ký tự, tự động chuyển sang chữ in hoa và không được trùng lặp)
+
+    # 32. Thông tin ngành học (Major) cho Admin
+    AdminMajorResponse:
+      type: object
+      properties:
+        majorId:
+          type: string
+          format: uuid
+        majorCode:
+          type: string
+          example: "SE"
+        majorName:
+          type: string
+          example: "Kỹ thuật phần mềm"
+
+    # 33. Gán lớp cho sinh viên
+    AssignClassToStudentsRequest:
+      type: object
+      required:
+        - classId
+        - studentIds
+      properties:
+        classId:
+          type: string
+          format: uuid
+        studentIds:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            format: uuid
+
+    AssignClassToStudentsResponse:
+      type: object
+      properties:
+        classId:
+          type: string
+          format: uuid
+        classCode:
+          type: string
+          example: "SE1901"
+        updatedCount:
+          type: integer
+          example: 5
+        studentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    # 34. Thông tin môn học (Subject) cho Admin
+    AdminSubjectResponse:
+      type: object
+      properties:
+        subjectId:
+          type: string
+          format: uuid
+        subjectCode:
+          type: string
+          example: "SWP391"
+        subjectName:
+          type: string
+          example: "Software Development Project"
+
+    # 35. Request tạo câu hỏi mới theo môn học
+    CreateBankQuestionRequest:
+      type: object
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          minLength: 1
+          example: "Trình bày nguyên lý hoạt động của Garbage Collector trong JVM."
+          description: Nội dung câu hỏi (không được để trống, không trùng với câu hỏi đã có trong cùng môn học)
+
+    # 35b. Request sửa nội dung câu hỏi
+    UpdateBankQuestionRequest:
+      type: object
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          minLength: 1
+          example: "Trình bày cơ chế dọn rác (Garbage Collection) trong JVM."
+          description: Nội dung câu hỏi mới (không được để trống)
+
+    # 36. Thông tin câu hỏi ngân hàng (BankQuestion) cho Admin
+    AdminBankQuestionResponse:
+      type: object
+      properties:
+        questionId:
+          type: string
+          format: uuid
+        content:
+          type: string
+          example: "Trình bày nguyên lý hoạt động của Garbage Collector trong JVM."
+        subjectId:
+          type: string
+          format: uuid
+        subjectCode:
+          type: string
+          example: "SWP391"
+        subjectName:
+          type: string
+          example: "Software Development Project"
+        createdAt:
+          type: string
+          example: "2026-11-27 13:55:00"
+
+    # 37. Danh sách câu hỏi theo môn có phân trang
+    AdminBankQuestionPageResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminBankQuestionResponse'
+        page:
+          type: integer
+          example: 0
+        size:
+          type: integer
+          example: 10
+        totalElements:
+          type: integer
+          format: int64
+          example: 25
+        totalPages:
+          type: integer
+          example: 3
+
+    # 38. Gán danh sách lớp học cho giảng viên
+    AssignClassesToTeacherRequest:
+      type: object
+      required:
+        - classIds
+      properties:
+        classIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Danh sách UUID các lớp học gán cho giảng viên (mảng rỗng để gỡ hết lớp)
+
+    AssignClassesToTeacherResponse:
+      type: object
+      properties:
+        teacherId:
+          type: string
+          format: uuid
+        teacherCode:
+          type: string
+          example: "IS100"
+        fullName:
+          type: string
+          example: "Nguyễn Quang Minh"
+        assignedCount:
+          type: integer
+          example: 2
+        classes:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminClassSchoolResponse'
+
+    # 39. Gán danh sách môn học cho ngành học
+    AssignSubjectsToMajorRequest:
+      type: object
+      required:
+        - subjectIds
+      properties:
+        subjectIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Danh sách UUID các môn học gán cho ngành (mảng rỗng để gỡ hết môn học)
+
+    AssignSubjectsToMajorResponse:
+      type: object
+      properties:
+        majorId:
+          type: string
+          format: uuid
+        majorCode:
+          type: string
+          example: "SE"
+        majorName:
+          type: string
+          example: "Kỹ thuật phần mềm"
+        assignedCount:
+          type: integer
+          example: 2
+        subjects:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminSubjectResponse'
+
+    # 40. Request tạo ngành học mới (Major)
+    CreateMajorRequest:
+      type: object
+      required:
+        - majorCode
+        - majorName
+      properties:
+        majorCode:
+          type: string
+          minLength: 1
+          maxLength: 10
+          example: "AI"
+          description: Mã ngành học (không được để trống, tối đa 10 ký tự, tự động chuyển sang chữ in hoa và không được trùng lặp)
+        majorName:
+          type: string
+          minLength: 1
+          example: "Trí tuệ nhân tạo"
+          description: Tên ngành học (không được để trống)
+
+    # 41. Request tạo môn học mới (Subject)
+    CreateSubjectRequest:
+      type: object
+      required:
+        - subjectCode
+        - subjectName
+      properties:
+        subjectCode:
+          type: string
+          minLength: 1
+          maxLength: 10
+          example: "AIL303m"
+          description: Mã môn học (không được để trống, tối đa 10 ký tự, tự động chuyển sang chữ in hoa và không được trùng lặp)
+        subjectName:
+          type: string
+          minLength: 1
+          example: "Machine Learning"
+          description: Tên môn học (không được để trống)

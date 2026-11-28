@@ -30,3 +30,19 @@ export const decodeJwtPayload = (token: string): JwtUserPayload | null => {
         return null;
     }
 };
+
+/**
+ * Trích xuất họ và tên đúng thứ tự tiếng Việt (family_name + given_name) từ JWT Keycloak.
+ */
+export const getJwtFullName = (payload: JwtUserPayload | null): string => {
+    if (!payload) return '';
+    const family = typeof payload.family_name === 'string' ? payload.family_name.trim() : '';
+    const given = typeof payload.given_name === 'string' ? payload.given_name.trim() : '';
+    if (family && given) {
+        return `${family} ${given}`;
+    }
+    if (typeof payload.name === 'string' && payload.name.trim()) {
+        return payload.name.trim();
+    }
+    return given || family || '';
+};

@@ -14,6 +14,7 @@ import com.nguyenquanghai.aicheck.common.enums.ExamType;
 import com.nguyenquanghai.aicheck.common.utils.SecurityUtils;
 import com.nguyenquanghai.aicheck.dto.request.teacher.CreateExamRequest;
 import com.nguyenquanghai.aicheck.dto.request.teacher.UpdateStatusExamRequest;
+import com.nguyenquanghai.aicheck.dto.response.admin.AdminClassSchoolResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.ListBankQuestionResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.CreateExamResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.HistoryCreateExamResponse;
@@ -27,7 +28,6 @@ import com.nguyenquanghai.aicheck.entity.Teacher;
 import com.nguyenquanghai.aicheck.repository.BankQuestionRepository;
 import com.nguyenquanghai.aicheck.repository.ClassSchoolRepository;
 import com.nguyenquanghai.aicheck.repository.ExamRepository;
-import com.nguyenquanghai.aicheck.repository.SubjectRepository;
 import com.nguyenquanghai.aicheck.repository.TeacherRepository;
 
 import jakarta.persistence.EntityNotFoundException;
@@ -39,7 +39,6 @@ public class TeacherService {
 
     private final BankQuestionRepository bankQuestionRepository;
     private final TeacherRepository teacherRepository;
-    private final SubjectRepository subjectRepository;
     private final ExamRepository examRepository;
     private final ClassSchoolRepository classSchoolRepository;
 
@@ -49,6 +48,15 @@ public class TeacherService {
     public List<ListBankQuestionResponse> getListBankQuestion() {
         UUID currentTeacherId = SecurityUtils.getCurrentUserId();
         return bankQuestionRepository.findBankQuestionsByTeacherId(currentTeacherId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AdminClassSchoolResponse> getAssignedClasses() {
+        UUID currentTeacherId = SecurityUtils.getCurrentUserId();
+        if (!teacherRepository.existsById(currentTeacherId)) {
+            throw new EntityNotFoundException("Teacher not found");
+        }
+        return classSchoolRepository.findClassesByTeacherIdForAdmin(currentTeacherId);
     }
 
     @Transactional
@@ -78,12 +86,24 @@ public class TeacherService {
         if (request.getStartAt().isBefore(now)) {
             throw new IllegalArgumentException("StartAt must be after now");
         }
-        ExamType type = ExamType.valueOf(request.getType());
+        ExamType type = ExamType.valueOf(request.getType().trim().toUpperCase());
 
-        Subject subject = subjectRepository.findById(request.getSubjectId())
-                .orElseThrow(() -> new EntityNotFoundException("Subject not found"));
+        Subject subject = teacher.getSubject();
+        if (subject == null) {
+            throw new IllegalStateException("Giảng viên chưa được gán môn học phụ trách");
+        }
+
+        if (request.getQuestionId() == null) {
+            throw new IllegalArgumentException("questionId must not be null");
+        }
+
         BankQuestion question = bankQuestionRepository.findById(request.getQuestionId())
                 .orElseThrow(() -> new EntityNotFoundException("Question not found"));
+
+        if (question.getSubject() == null
+                || !question.getSubject().getSubjectId().equals(subject.getSubjectId())) {
+            throw new IllegalArgumentException("Câu hỏi không thuộc môn học mà giảng viên đang phụ trách");
+        }
 
         String status = now.isBefore(request.getStartAt())
                 ? ExamStatus.PREPARE.name()
@@ -126,9 +146,6 @@ public class TeacherService {
     @Transactional(readOnly = true)
     public TeacherProfileResponse getTeacherProfile() {
         UUID currentTeacherId = SecurityUtils.getCurrentUserId();
-
-        Teacher teacher = teacherRepository.findById(currentTeacherId)
-                .orElseThrow(() -> new EntityNotFoundException("Teacher not found"));
 
         TeacherProfileResponse profile = teacherRepository.TeacherProfile(currentTeacherId);
         if (profile == null) {

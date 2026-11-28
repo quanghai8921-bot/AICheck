@@ -38,7 +38,7 @@ public class Student {
     private Integer endAt;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "classId", referencedColumnName = "classId", nullable = false)
+    @JoinColumn(name = "classId", referencedColumnName = "classId", nullable = true)
     private ClassSchool classSchool;
 
 }

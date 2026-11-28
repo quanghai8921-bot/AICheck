@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.nguyenquanghai.aicheck.dto.request.teacher.CreateExamRequest;
 import com.nguyenquanghai.aicheck.dto.request.teacher.UpdateStatusExamRequest;
+import com.nguyenquanghai.aicheck.dto.response.admin.AdminClassSchoolResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.ListBankQuestionResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.CreateExamResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.HistoryCreateExamResponse;
@@ -37,6 +38,11 @@ public class TeacherController {
     public ResponseEntity<List<ListBankQuestionResponse>> getListQuestion() {
         List<ListBankQuestionResponse> listQuestion = teacherService.getListBankQuestion();
         return ResponseEntity.ok(listQuestion);
+    }
+
+    @GetMapping("/classes")
+    public ResponseEntity<List<AdminClassSchoolResponse>> getAssignedClasses() {
+        return ResponseEntity.ok(teacherService.getAssignedClasses());
     }
 
     @PostMapping("/create-exam")

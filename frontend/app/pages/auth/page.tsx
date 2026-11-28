@@ -98,9 +98,8 @@ export default function UnifiedLoginPage() {
                     sessionStorage.setItem("studentCode", username);
                     router.push('/pages/student/exam/listExam');
                 } else if (userRole === "ADMIN" || userRole === "ADMINISTRATOR") {
-                    // Nếu là Admin, có thể chuyển sang cổng giảng viên hoặc dashboard quản trị
                     sessionStorage.setItem("adminUser", username);
-                    router.push('/pages/teacher/dashboard/exam/createExam');
+                    router.push('/pages/admin/dashboard/users');
                 } else {
                     router.push('/pages/home');
                 }

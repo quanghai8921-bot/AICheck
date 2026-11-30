@@ -160,6 +160,7 @@ public class TeacherService {
         return examRepository.findExamCreateByTeacherCode(currentTeacherId);
     }
 
+    @Transactional
     public UpdateStatusExamResponse UpdateStatusExam(UUID examId, UpdateStatusExamRequest request) {
         Optional<Exam> optionalExam = examRepository.findById(examId);
         if (optionalExam.isEmpty()) {

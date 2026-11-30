@@ -81,7 +81,6 @@ public class TeacherRepositoryImpl implements TeacherRepositoryCustom {
         Long total = queryFactory
                 .select(teacher.count())
                 .from(teacher)
-                .innerJoin(teacher.user, user)
                 .fetchOne();
         return total != null ? total : 0L;
     }

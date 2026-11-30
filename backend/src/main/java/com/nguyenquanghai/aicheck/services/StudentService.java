@@ -43,9 +43,6 @@ public class StudentService {
     private final StudentAnswerRepository studentAnswerRepository;
     private final SubmissionProducer submissionProducer;
 
-    QExam qexam = QExam.exam;
-    QSubject qsubject = QSubject.subject;
-
     @Transactional(readOnly = true)
     public List<ListExamResponse> getActiveOrPrepareExam() {
         UUID currentStudentId = SecurityUtils.getCurrentUserId();
@@ -220,7 +217,7 @@ public class StudentService {
     }
 
     // View history exam
-    @Transactional
+    @Transactional(readOnly = true)
     public List<HistoryExamResponse> getHistoryExam() {
         UUID currentStudentId = SecurityUtils.getCurrentUserId();
         return historyRepository.findStudentExamHistory(currentStudentId);

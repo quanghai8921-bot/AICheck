@@ -13,7 +13,6 @@ import com.nguyenquanghai.aicheck.entity.QReportAI;
 import com.nguyenquanghai.aicheck.entity.QStudent;
 import com.nguyenquanghai.aicheck.entity.QStudentAnswer;
 import com.nguyenquanghai.aicheck.entity.QSubject;
-import com.nguyenquanghai.aicheck.entity.QUser;
 import com.querydsl.core.types.Projections;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 
@@ -28,7 +27,6 @@ public class HistoryRepositoryImpl implements HistoryRepositoryCustom {
         private static final QHistory history = QHistory.history;
         private static final QExam exam = QExam.exam;
         private static final QStudent student = QStudent.student;
-        private static final QUser user = QUser.user;
         private static final QReportAI reportAI = QReportAI.reportAI;
         private static final QSubject subject = QSubject.subject;
 
@@ -50,7 +48,7 @@ public class HistoryRepositoryImpl implements HistoryRepositoryCustom {
                                                 reportAI.statusFlag))
                                 .from(history)
                                 .innerJoin(history.student, student)
-                                .leftJoin(studentAnswer).on(studentAnswer.history.historyId.eq(history.historyId))
+                                .leftJoin(studentAnswer).on(studentAnswer.answerId.eq(history.historyId))
                                 .leftJoin(studentAnswer.reportAI, reportAI)
                                 .where(history.exam.examId.eq(examId))
                                 .fetch();
@@ -99,7 +97,7 @@ public class HistoryRepositoryImpl implements HistoryRepositoryCustom {
                                                 history.submissionAt))
                                 .from(history)
                                 .innerJoin(history.exam, exam)
-                                .leftJoin(exam.subject, subject)
+                                .innerJoin(exam.subject, subject)
                                 .where(history.student.studentId.eq(studentId))
                                 .orderBy(history.submissionAt.desc())
                                 .fetch();

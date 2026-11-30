@@ -42,11 +42,11 @@ public class StudentAnswerRepositoryImpl implements StudentAnswerRepositoryCusto
                                                 reportAI.statusFlag,
                                                 reportAI.perplexity,
                                                 reportAI.burstiness,
-                                                reportAI.stylometry.stylometryId,
-                                                reportAI.stylometry.vocabulary,
-                                                reportAI.stylometry.mistake,
-                                                reportAI.stylometry.grammar,
-                                                reportAI.stylometry.express))
+                                                stylometry.stylometryId,
+                                                stylometry.vocabulary,
+                                                stylometry.mistake,
+                                                stylometry.grammar,
+                                                stylometry.express))
                                 .from(studentAnswer)
                                 .leftJoin(studentAnswer.reportAI, reportAI)
                                 .leftJoin(reportAI.stylometry, stylometry)
@@ -62,10 +62,9 @@ public class StudentAnswerRepositoryImpl implements StudentAnswerRepositoryCusto
                                 .selectOne()
                                 .from(studentAnswer)
                                 .innerJoin(studentAnswer.history, history)
-                                .innerJoin(studentAnswer.reportAI, reportAI)
                                 .where(
                                                 history.student.studentId.eq(studentId),
-                                                reportAI.stylometry.isNotNull())
+                                                studentAnswer.reportAI.isNotNull())
                                 .fetchFirst();
 
                 return result != null;

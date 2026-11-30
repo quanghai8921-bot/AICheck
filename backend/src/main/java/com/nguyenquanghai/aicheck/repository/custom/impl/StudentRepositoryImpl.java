@@ -118,7 +118,6 @@ public class StudentRepositoryImpl implements StudentRepositoryCustom {
         Long total = queryFactory
                 .select(student.count())
                 .from(student)
-                .innerJoin(student.user, user)
                 .where(majorFilter)
                 .fetchOne();
         return total != null ? total : 0L;

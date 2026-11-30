@@ -48,23 +48,28 @@ export default function Sidebar() {
                         <span>Lịch sử bài thi đã tạo</span>
                     </button>
                     <button
-                        className={
-                            isActive('/pages/teacher/dashboard/exam/receiveExam')
-                                ? "flex items-center justify-between px-4 py-2.5 rounded-xl bg-[#dce9ff] text-[#00236f] font-bold text-sm shadow-xs transition-all w-full text-left cursor-pointer"
-                                : "flex items-center justify-between px-4 py-2.5 rounded-xl text-[#444651] hover:bg-[#dce9ff]/50 hover:text-[#0b1c30] text-sm transition-all w-full text-left cursor-pointer"
-                        }
+                        className={getItemClass('/pages/teacher/dashboard/exam/receiveExam')}
                         type="button"
                         onClick={() => {
                             router.push('/pages/teacher/dashboard/exam/receiveExam');
                         }}
                     >
-                        <div className="flex items-center gap-2">
-                            <span className={`material-symbols-outlined text-[20px] ${isActive('/pages/teacher/dashboard/exam/receiveExam') ? 'text-[#00236f]' : ''}`}>
-                                assignment_turned_in
-                            </span>
-                            <span>Nhận bài của sinh viên</span>
-                        </div>
-                        <span className="px-1.5 py-0.5 rounded-full bg-[#d5e3fd] text-[#57657b] text-[11px] font-bold">18</span>
+                        <span className={`material-symbols-outlined text-[20px] ${isActive('/pages/teacher/dashboard/exam/receiveExam') ? 'text-[#00236f]' : ''}`}>
+                            assignment_turned_in
+                        </span>
+                        <span>Nhận bài của sinh viên</span>
+                    </button>
+                    <button
+                        className={getItemClass('/pages/teacher/dashboard/exam/historyGradedExam')}
+                        type="button"
+                        onClick={() => {
+                            router.push('/pages/teacher/dashboard/exam/historyGradedExam');
+                        }}
+                    >
+                        <span className={`material-symbols-outlined text-[20px] ${isActive('/pages/teacher/dashboard/exam/historyGradedExam') ? 'text-[#00236f]' : ''}`}>
+                            fact_check
+                        </span>
+                        <span>Lịch sử bài đã chấm</span>
                     </button>
                 </nav>
 

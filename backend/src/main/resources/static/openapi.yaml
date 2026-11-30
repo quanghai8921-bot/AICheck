@@ -379,6 +379,41 @@ paths:
         '404':
           description: Không tìm thấy kỳ thi
 
+  /api/v1/teacher/exams/{examId}/submissions:
+    get:
+      tags:
+        - Teacher - Exam
+      summary: Nhận danh sách bài kiểm tra chưa chấm của sinh viên theo kỳ thi
+      description: Lấy danh sách các sinh viên chưa được chấm điểm thuộc lớp được giao bài kiểm tra (bao gồm sinh viên đã nộp bài chờ chấm, đã vào phòng thi nhưng chưa nộp, và chưa vào thi) kèm cờ báo cáo AI. Các bài đã chấm (GRADED) sẽ chuyển sang API lịch sử đã chấm. Chỉ giảng viên tạo kỳ thi mới có quyền truy cập và chỉ xem được sau khi kỳ thi đã hết giờ (now >= endAt).
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: examId
+          in: path
+          required: true
+          description: ID của kỳ thi cần lấy danh sách bài nộp (UUID)
+          schema:
+            type: string
+            format: uuid
+            example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      responses:
+        '200':
+          description: Lấy danh sách bài kiểm tra của sinh viên thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReceiveExamOfStudentResponse'
+        '400':
+          description: Kỳ thi chưa hết giờ làm bài
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền xem danh sách bài nộp của kỳ thi này
+        '404':
+          description: Không tìm thấy kỳ thi (Exam not found)
+
   /api/v1/teacher/submissions/{historyId}:
     get:
       tags:
@@ -415,7 +450,7 @@ paths:
       tags:
         - Teacher - Exam
       summary: Giáo viên chấm bài kiểm tra của 1 sinh viên
-      description: Giảng viên nhập điểm số (thang điểm 10) và nhận xét bài thi cho sinh viên. Hệ thống tự động ghi nhận thời điểm chấm và mã giảng viên chấm lấy từ Token.
+      description: Giảng viên nhập điểm số (thang điểm 10) và nhận xét bắt buộc cho bài thi đã nộp của sinh viên sau khi kỳ thi đã hết giờ (now >= endAt). Cho phép gọi lại để cập nhật/sửa điểm và nhận xét trong vòng 24 giờ kể từ thời điểm chấm đầu tiên (gradeAt); quá 24 giờ hệ thống sẽ khóa chỉnh sửa. Chỉ giảng viên tạo kỳ thi mới có quyền chấm; hệ thống tự động ghi nhận thời điểm chấm đầu tiên và giảng viên chấm từ JWT.
       security:
         - BearerAuth: []
       parameters:
@@ -441,13 +476,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/GradeSubmissionResponse'
         '400':
-          description: Điểm số không hợp lệ (phải từ 0 đến 10) hoặc thiếu nhận xét
+          description: Điểm số không hợp lệ (phải từ 0 đến 10), thiếu nhận xét, kỳ thi chưa hết giờ làm bài, bài kiểm tra chưa được sinh viên nộp, hoặc đã quá 24 giờ kể từ lần chấm đầu tiên
         '401':
           description: Chưa đăng nhập hoặc Token hết hạn
         '403':
           description: Không có quyền chấm bài thi này
         '404':
           description: Không tìm thấy bài thi cần chấm
+
+  /api/v1/teacher/history/graded-exam:
+    get:
+      tags:
+        - Teacher - Exam
+      summary: Lịch sử các bài kiểm tra giáo viên đã chấm
+      description: Lấy danh sách các bài nộp của sinh viên mà giảng viên đang đăng nhập đã chấm điểm (xác định từ JWT), sắp xếp theo thời điểm chấm mới nhất. Hỗ trợ lọc tùy chọn theo `examId`.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: examId
+          in: query
+          required: false
+          description: Lọc theo ID kỳ thi cụ thể (UUID, không bắt buộc)
+          schema:
+            type: string
+            format: uuid
+            example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      responses:
+        '200':
+          description: Lấy lịch sử các bài đã chấm thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HistoryGradedExamResponse'
+        '401':
+          description: Chưa đăng nhập hoặc Token hết hạn
+        '403':
+          description: Không có quyền truy cập (yêu cầu quyền TEACHER)
 
   # =========================================================================
   # 7. NGÂN HÀNG CÂU HỎI DÀNH CHO GIÁO VIÊN (TEACHER BANK QUESTION)
@@ -1736,6 +1802,82 @@ components:
           format: date-time
           example: "2024-10-15T08:30:00"
 
+    # 16.1. Danh sách bài kiểm tra của sinh viên trong lớp theo kỳ thi (Dành cho Giáo viên)
+    ReceiveExamOfStudentResponse:
+      type: object
+      properties:
+        historyId:
+          type: string
+          format: uuid
+          nullable: true
+          example: "9a2f76c5-4d22-4217-a068-07d0f171e54a"
+          description: ID bản ghi lịch sử làm bài (null nếu sinh viên chưa vào thi)
+        studentId:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+          description: ID sinh viên
+        studentCode:
+          type: string
+          example: "SV2024001"
+          description: Mã số sinh viên
+        fullName:
+          type: string
+          example: "Nguyễn Văn An"
+          description: Họ và tên sinh viên
+        statusJoin:
+          type: string
+          nullable: true
+          example: "JOIN"
+          description: Trạng thái tham gia phòng thi (JOIN hoặc null nếu chưa vào thi)
+        joinAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2024-10-18T09:02:15"
+          description: Thời điểm sinh viên vào phòng thi (null nếu chưa vào)
+        statusSubmission:
+          type: string
+          enum: [SUBMITTED, NOT_SUBMITTED]
+          example: "SUBMITTED"
+          description: Trạng thái nộp bài (SUBMITTED hoặc NOT_SUBMITTED)
+        submissionAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2024-10-18T10:15:30"
+          description: Thời điểm nộp bài (null nếu chưa nộp)
+        statusGrading:
+          type: string
+          enum: [PENDING, UNGRADED, GRADED]
+          nullable: true
+          example: "PENDING"
+          description: Trạng thái chấm điểm (PENDING, UNGRADED, GRADED hoặc null nếu chưa nộp)
+        score:
+          type: number
+          format: double
+          nullable: true
+          example: 8.5
+          description: Điểm số bài kiểm tra (null nếu chưa chấm)
+        gradeAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2024-10-19T14:20:00"
+          description: Thời điểm giảng viên chấm bài (null nếu chưa chấm)
+        reportId:
+          type: string
+          format: uuid
+          nullable: true
+          example: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          description: ID báo cáo phân tích AI (null nếu chưa nộp hoặc AI đang xử lý)
+        statusFlag:
+          type: string
+          enum: [SAFE, SUSPECTED, FLAGGED]
+          nullable: true
+          example: "SAFE"
+          description: Cờ cảnh báo rủi ro AI (SAFE, SUSPECTED, FLAGGED hoặc null)
+
     # 17. Sinh viên nhập mã phòng thi để tham gia
     JoinExamRequest:
       type: object
@@ -1948,6 +2090,49 @@ components:
         message:
           type: string
           example: "Chấm điểm bài kiểm tra thành công."
+
+    # 21.1. Lịch sử bài kiểm tra giảng viên đã chấm
+    HistoryGradedExamResponse:
+      type: object
+      properties:
+        historyId:
+          type: string
+          format: uuid
+          example: "9a2f76c5-4d22-4217-a068-07d0f171e54a"
+        examId:
+          type: string
+          format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        examTitle:
+          type: string
+          example: "Kiểm tra giữa kỳ - Lớp CS201"
+        classCode:
+          type: string
+          example: "CNTT01"
+        studentId:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        studentCode:
+          type: string
+          example: "SV2024001"
+        fullName:
+          type: string
+          example: "Nguyễn Văn An"
+        score:
+          type: number
+          format: double
+          example: 8.5
+        feedback:
+          type: string
+          example: "Bài làm tốt, cấu trúc rõ ràng."
+        statusGrading:
+          type: string
+          example: "GRADED"
+        gradeAt:
+          type: string
+          format: date-time
+          example: "2024-10-19T15:20:00"
 
     # 22. Danh sách câu hỏi trong ngân hàng câu hỏi theo môn học
     ListBankQuestionResponse:

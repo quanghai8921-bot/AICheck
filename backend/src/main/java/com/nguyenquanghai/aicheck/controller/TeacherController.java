@@ -11,14 +11,19 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.nguyenquanghai.aicheck.dto.request.teacher.CreateExamRequest;
+import com.nguyenquanghai.aicheck.dto.request.teacher.GradeSubmissionRequest;
 import com.nguyenquanghai.aicheck.dto.request.teacher.UpdateStatusExamRequest;
 import com.nguyenquanghai.aicheck.dto.response.admin.AdminClassSchoolResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.ListBankQuestionResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.CreateExamResponse;
+import com.nguyenquanghai.aicheck.dto.response.teacher.GradeSubmissionResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.HistoryCreateExamResponse;
+import com.nguyenquanghai.aicheck.dto.response.teacher.HistoryGradedExamResponse;
+import com.nguyenquanghai.aicheck.dto.response.teacher.ReceiveExamOfStudentResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.TeacherProfileResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.UpdateStatusExamResponse;
 import com.nguyenquanghai.aicheck.services.TeacherService;
@@ -70,5 +75,27 @@ public class TeacherController {
             @Valid @RequestBody UpdateStatusExamRequest request) {
         UpdateStatusExamResponse status = teacherService.UpdateStatusExam(examId, request);
         return ResponseEntity.ok(status);
+    }
+
+    @GetMapping("/exams/{examId}/submissions")
+    public ResponseEntity<List<ReceiveExamOfStudentResponse>> getStudentSubmissions(
+            @PathVariable UUID examId) {
+        List<ReceiveExamOfStudentResponse> submissions = teacherService.getStudentSubmissions(examId);
+        return ResponseEntity.ok(submissions);
+    }
+
+    @PostMapping("/submissions/{historyId}/grade")
+    public ResponseEntity<GradeSubmissionResponse> gradeSubmission(
+            @PathVariable UUID historyId,
+            @Valid @RequestBody GradeSubmissionRequest request) {
+        GradeSubmissionResponse response = teacherService.gradeSubmission(historyId, request);
+        return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/history/graded-exam")
+    public ResponseEntity<List<HistoryGradedExamResponse>> getHistoryGradedExam(
+            @RequestParam(required = false) UUID examId) {
+        List<HistoryGradedExamResponse> history = teacherService.getHistoryGradedExam(examId);
+        return ResponseEntity.ok(history);
     }
 }

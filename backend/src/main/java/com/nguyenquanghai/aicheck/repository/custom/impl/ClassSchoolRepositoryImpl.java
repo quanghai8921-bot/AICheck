@@ -18,34 +18,34 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class ClassSchoolRepositoryImpl implements ClassSchoolRepositoryCustom {
 
-    private final JPAQueryFactory queryFactory;
+        private final JPAQueryFactory queryFactory;
 
-    private final QClassSchool classSchool = QClassSchool.classSchool;
-    private final QTeacher teacher = QTeacher.teacher;
+        private final QClassSchool classSchool = QClassSchool.classSchool;
+        private final QTeacher teacher = QTeacher.teacher;
 
-    @Override
-    public List<AdminClassSchoolResponse> findAllClassesForAdmin() {
-        return queryFactory
-                .select(Projections.constructor(
-                        AdminClassSchoolResponse.class,
-                        classSchool.classId,
-                        classSchool.classCode))
-                .from(classSchool)
-                .orderBy(classSchool.classCode.asc())
-                .fetch();
-    }
+        @Override
+        public List<AdminClassSchoolResponse> findAllClassesForAdmin() {
+                return queryFactory
+                                .select(Projections.constructor(
+                                                AdminClassSchoolResponse.class,
+                                                classSchool.classId,
+                                                classSchool.classCode))
+                                .from(classSchool)
+                                .orderBy(classSchool.classCode.asc())
+                                .fetch();
+        }
 
-    @Override
-    public List<AdminClassSchoolResponse> findClassesByTeacherIdForAdmin(UUID teacherId) {
-        return queryFactory
-                .select(Projections.constructor(
-                        AdminClassSchoolResponse.class,
-                        classSchool.classId,
-                        classSchool.classCode))
-                .from(teacher)
-                .innerJoin(teacher.classSchools, classSchool)
-                .where(teacher.teacherId.eq(teacherId))
-                .orderBy(classSchool.classCode.asc())
-                .fetch();
-    }
+        @Override
+        public List<AdminClassSchoolResponse> findClassesByTeacherIdForAdmin(UUID teacherId) {
+                return queryFactory
+                                .select(Projections.constructor(
+                                                AdminClassSchoolResponse.class,
+                                                classSchool.classId,
+                                                classSchool.classCode))
+                                .from(teacher)
+                                .innerJoin(teacher.classSchools, classSchool)
+                                .where(teacher.teacherId.eq(teacherId))
+                                .orderBy(classSchool.classCode.asc())
+                                .fetch();
+        }
 }

@@ -15,12 +15,14 @@ public class HistoryGradedExamResponse {
 
     private UUID examId;
     private String examTitle;
+    private String classCode;
 
     private UUID studentId;
     private String studentCode;
+    private String fullName;
 
     private BigDecimal score;
     private String feedback;
     private String statusGrading;
+    private LocalDateTime gradeAt;
 }
-// History of teacher-graded tests

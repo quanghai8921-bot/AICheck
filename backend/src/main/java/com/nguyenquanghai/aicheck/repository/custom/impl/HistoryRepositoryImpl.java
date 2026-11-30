@@ -4,15 +4,19 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
 
+import com.nguyenquanghai.aicheck.common.enums.GradingStatus;
+import com.nguyenquanghai.aicheck.common.enums.SubmissionStatus;
 import com.nguyenquanghai.aicheck.dto.response.student.HistoryExamResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.HistoryGradedExamResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.ReceiveExamOfStudentResponse;
+import com.nguyenquanghai.aicheck.entity.QClassSchool;
 import com.nguyenquanghai.aicheck.entity.QExam;
 import com.nguyenquanghai.aicheck.entity.QHistory;
 import com.nguyenquanghai.aicheck.entity.QReportAI;
 import com.nguyenquanghai.aicheck.entity.QStudent;
 import com.nguyenquanghai.aicheck.entity.QStudentAnswer;
 import com.nguyenquanghai.aicheck.entity.QSubject;
+import com.nguyenquanghai.aicheck.entity.QUser;
 import com.querydsl.core.types.Projections;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 
@@ -27,12 +31,14 @@ public class HistoryRepositoryImpl implements HistoryRepositoryCustom {
         private static final QHistory history = QHistory.history;
         private static final QExam exam = QExam.exam;
         private static final QStudent student = QStudent.student;
+        private static final QUser user = QUser.user;
         private static final QReportAI reportAI = QReportAI.reportAI;
         private static final QSubject subject = QSubject.subject;
 
-        // Teacher retrieves student submissions for an exam session
+        // Teacher retrieves all students in the exam's class along with their
+        // submission & AI report status
         @Override
-        public List<ReceiveExamOfStudentResponse> findStudentSubmissions(UUID examId) {
+        public List<ReceiveExamOfStudentResponse> findStudentSubmissions(UUID examId, UUID classId) {
                 QStudentAnswer studentAnswer = QStudentAnswer.studentAnswer;
 
                 return queryFactory
@@ -41,22 +47,40 @@ public class HistoryRepositoryImpl implements HistoryRepositoryCustom {
                                                 history.historyId,
                                                 student.studentId,
                                                 student.studentCode,
-                                                history.statusSubmission,
-                                                history.submissionAt,
+                                                user.fullName,
+                                                history.statusJoin,
                                                 history.joinAt,
+                                                history.statusSubmission
+                                                                .coalesce(SubmissionStatus.NOT_SUBMITTED.name()),
+                                                history.submissionAt,
+                                                history.statusGrading,
+                                                history.score,
+                                                history.gradeAt,
                                                 reportAI.reportId,
                                                 reportAI.statusFlag))
-                                .from(history)
-                                .innerJoin(history.student, student)
+                                .from(student)
+                                .innerJoin(student.user, user)
+                                .leftJoin(history).on(
+                                                history.student.studentId.eq(student.studentId)
+                                                                .and(history.exam.examId.eq(examId)))
                                 .leftJoin(studentAnswer).on(studentAnswer.answerId.eq(history.historyId))
                                 .leftJoin(studentAnswer.reportAI, reportAI)
-                                .where(history.exam.examId.eq(examId))
+                                .where(
+                                                student.classSchool.classId.eq(classId),
+                                                history.statusGrading.isNull()
+                                                                .or(history.statusGrading
+                                                                                .ne(GradingStatus.GRADED.name())))
+                                .orderBy(
+                                                history.submissionAt.desc().nullsLast(),
+                                                history.joinAt.desc().nullsLast(),
+                                                student.studentCode.asc())
                                 .fetch();
         }
 
-        // Teacher retrieves graded submission history
+        // Teacher retrieves graded submission history (optionally filtered by examId)
         @Override
-        public List<HistoryGradedExamResponse> findExamGradedByTeacher(UUID historyId, UUID teacherId) {
+        public List<HistoryGradedExamResponse> findExamGradedByTeacher(UUID teacherId, UUID examId) {
+                QClassSchool classSchool = QClassSchool.classSchool;
 
                 return queryFactory
                                 .select(Projections.constructor(
@@ -64,18 +88,24 @@ public class HistoryRepositoryImpl implements HistoryRepositoryCustom {
                                                 history.historyId,
                                                 exam.examId,
                                                 exam.title,
+                                                classSchool.classCode,
                                                 student.studentId,
                                                 student.studentCode,
+                                                user.fullName,
                                                 history.score,
                                                 history.feedback,
-                                                history.statusGrading))
-
+                                                history.statusGrading,
+                                                history.gradeAt))
                                 .from(history)
                                 .innerJoin(history.exam, exam)
+                                .innerJoin(exam.classSchool, classSchool)
                                 .innerJoin(history.student, student)
+                                .innerJoin(student.user, user)
                                 .where(
-                                                history.historyId.eq(historyId),
-                                                history.teacher.teacherId.eq(teacherId))
+                                                history.teacher.teacherId.eq(teacherId),
+                                                history.statusGrading.eq(GradingStatus.GRADED.name()),
+                                                examId != null ? exam.examId.eq(examId) : null)
+                                .orderBy(history.gradeAt.desc().nullsLast())
                                 .fetch();
         }
 

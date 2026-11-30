@@ -63,6 +63,51 @@ export interface UpdateStatusExamResponse {
   message: string;
 }
 
+export interface ReceiveExamOfStudentResponse {
+  historyId: string | null;
+  studentId: string;
+  studentCode: string;
+  fullName: string;
+  statusJoin: string | null;
+  joinAt: string | null;
+  statusSubmission: 'SUBMITTED' | 'NOT_SUBMITTED' | string;
+  submissionAt: string | null;
+  statusGrading: 'PENDING' | 'UNGRADED' | 'GRADED' | string | null;
+  score: number | null;
+  gradeAt: string | null;
+  reportId: string | null;
+  statusFlag: 'SAFE' | 'SUSPECTED' | 'FLAGGED' | string | null;
+}
+
+export interface GradeSubmissionRequest {
+  score: number;
+  feedback: string;
+}
+
+export interface GradeSubmissionResponse {
+  historyId: string;
+  score: number;
+  feedback: string;
+  statusGrading: string;
+  gradeAt: string;
+  gradedByLecturer: string;
+  message: string;
+}
+
+export interface HistoryGradedExamResponse {
+  historyId: string;
+  examId: string;
+  examTitle: string;
+  classCode: string;
+  studentId: string;
+  studentCode: string;
+  fullName: string;
+  score: number;
+  feedback: string;
+  statusGrading: string;
+  gradeAt: string;
+}
+
 async function throwApiError(response: Response, fallback: string): Promise<never> {
   const errorData = await response.json().catch(() => null);
   throw new Error(errorData?.message || `${fallback} (Mã lỗi: ${response.status})`);
@@ -158,6 +203,61 @@ export async function updateStatusExam(
 
   if (!response.ok) {
     await throwApiError(response, 'Cập nhật trạng thái bài kiểm tra thất bại');
+  }
+
+  return response.json();
+}
+
+/**
+ * Lấy danh sách toàn bộ sinh viên thuộc lớp của kỳ thi kèm trạng thái nộp bài, chấm điểm và cờ AI
+ * (Chỉ cho phép sau khi kỳ thi đã hết giờ)
+ */
+export async function getStudentSubmissions(
+  examId: string
+): Promise<ReceiveExamOfStudentResponse[]> {
+  const response = await fetchWithAuth(`/api/v1/teacher/exams/${examId}/submissions`, {
+    method: 'GET',
+  });
+
+  if (!response.ok) {
+    await throwApiError(response, 'Không thể tải danh sách bài nộp của sinh viên');
+  }
+
+  return response.json();
+}
+
+/**
+ * Giảng viên chấm điểm và nhập nhận xét cho bài kiểm tra đã nộp (hỗ trợ gọi lại để sửa điểm)
+ */
+export async function gradeSubmission(
+  historyId: string,
+  payload: GradeSubmissionRequest
+): Promise<GradeSubmissionResponse> {
+  const response = await fetchWithAuth(`/api/v1/teacher/submissions/${historyId}/grade`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    await throwApiError(response, 'Chấm điểm bài kiểm tra thất bại');
+  }
+
+  return response.json();
+}
+
+/**
+ * Lấy lịch sử các bài kiểm tra mà giảng viên đã chấm (tùy chọn lọc theo examId)
+ */
+export async function getHistoryGradedExam(
+  examId?: string
+): Promise<HistoryGradedExamResponse[]> {
+  const query = examId ? `?examId=${encodeURIComponent(examId)}` : '';
+  const response = await fetchWithAuth(`/api/v1/teacher/history/graded-exam${query}`, {
+    method: 'GET',
+  });
+
+  if (!response.ok) {
+    await throwApiError(response, 'Không thể tải lịch sử bài kiểm tra đã chấm');
   }
 
   return response.json();

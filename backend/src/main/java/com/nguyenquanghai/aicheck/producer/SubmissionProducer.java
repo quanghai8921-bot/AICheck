@@ -24,8 +24,7 @@ public class SubmissionProducer {
 
     public void sendSubmissionEvent(SubmissionEventMessage message) {
         try {
-            log.info("Sending submission event to RabbitMQ for answerId: {}, studentId: {}", 
-                    message.getAnswerId(), message.getStudentId());
+            log.info("Sending submission event to RabbitMQ for answerId: {}", message.getAnswerId());
             rabbitTemplate.convertAndSend(exchangeName, routingKey, message);
             log.info("Successfully sent submission event to RabbitMQ for answerId: {}", message.getAnswerId());
         } catch (Exception e) {

@@ -108,6 +108,21 @@ export interface HistoryGradedExamResponse {
   gradeAt: string;
 }
 
+export interface DetailAnswerOfStudentResponse {
+  answerId: string;
+  content: string | null;
+  wordCount: number | null;
+  reportId: string | null;
+  statusFlag: 'SAFE' | 'SUSPECTED' | 'FLAGGED' | string | null;
+  perplexity: string | null;
+  burstiness: string | null;
+  stylometryId: string | null;
+  vocabulary: string | null;
+  mistake: string | null;
+  grammar: string | null;
+  express: string | null;
+}
+
 async function throwApiError(response: Response, fallback: string): Promise<never> {
   const errorData = await response.json().catch(() => null);
   throw new Error(errorData?.message || `${fallback} (Mã lỗi: ${response.status})`);
@@ -258,6 +273,23 @@ export async function getHistoryGradedExam(
 
   if (!response.ok) {
     await throwApiError(response, 'Không thể tải lịch sử bài kiểm tra đã chấm');
+  }
+
+  return response.json();
+}
+
+/**
+ * Lấy chi tiết bài làm, báo cáo AI (ReportAI) và đặc trưng văn phong (Stylometry) của 1 bài nộp
+ */
+export async function getSubmissionAIReport(
+  historyId: string
+): Promise<DetailAnswerOfStudentResponse> {
+  const response = await fetchWithAuth(`/api/v1/teacher/submissions/${historyId}/ai-report`, {
+    method: 'GET',
+  });
+
+  if (!response.ok) {
+    await throwApiError(response, 'Không thể tải chi tiết báo cáo AI và Stylometry');
   }
 
   return response.json();

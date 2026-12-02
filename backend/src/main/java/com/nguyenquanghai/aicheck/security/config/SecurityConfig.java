@@ -91,8 +91,9 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/admin/**")
                 .hasAnyRole("ADMIN", "ADMINISTRATOR")
 
+                // Internal callback API from FastAPI AI Service (validated via X-Internal-Api-Key header)
                 .requestMatchers("/api/v1/internal/**")
-                .hasRole("INTERNAL_SERVICE")
+                .permitAll()
 
                 // API other request login
                 .anyRequest().authenticated());

@@ -194,12 +194,7 @@ public class StudentService {
 
             SubmissionEventMessage message = SubmissionEventMessage.builder()
                     .answerId(answer.getAnswerId())
-                    .studentId(currentStudentId)
-                    .examId(exam.getExamId())
-                    .questionId(request.getQuestionId())
                     .content(content)
-                    .wordCount(wordCount)
-                    .submittedAt(now)
                     .isFirstSubmission(isFirstSubmission)
                     .previousStylometry(previousStylometry)
                     .build();

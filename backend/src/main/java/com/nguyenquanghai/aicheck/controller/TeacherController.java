@@ -20,6 +20,7 @@ import com.nguyenquanghai.aicheck.dto.request.teacher.UpdateStatusExamRequest;
 import com.nguyenquanghai.aicheck.dto.response.admin.AdminClassSchoolResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.ListBankQuestionResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.CreateExamResponse;
+import com.nguyenquanghai.aicheck.dto.response.teacher.DetailAnswerOfStudentResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.GradeSubmissionResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.HistoryCreateExamResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.HistoryGradedExamResponse;
@@ -97,5 +98,12 @@ public class TeacherController {
             @RequestParam(required = false) UUID examId) {
         List<HistoryGradedExamResponse> history = teacherService.getHistoryGradedExam(examId);
         return ResponseEntity.ok(history);
+    }
+
+    @GetMapping("/submissions/{historyId}/ai-report")
+    public ResponseEntity<DetailAnswerOfStudentResponse> getSubmissionAIReport(
+            @PathVariable UUID historyId) {
+        DetailAnswerOfStudentResponse detail = teacherService.getSubmissionAIReport(historyId);
+        return ResponseEntity.ok(detail);
     }
 }

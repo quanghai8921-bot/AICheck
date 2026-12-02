@@ -348,37 +348,6 @@ paths:
         '404':
           description: Không tìm thấy bài kiểm tra (ExamId not found)
 
-  /api/v1/teacher/exams/{examId}:
-    get:
-      tags:
-        - Teacher - Exam
-      summary: Nhận bài kiểm tra theo ID kỳ thi
-      description: Lấy đầy đủ thông tin chi tiết của bài kiểm tra theo ID kỳ thi bao gồm nội dung đề bài, môn học, khung giờ, mã passcode và thống kê số lượng bài nộp.
-      security:
-        - BearerAuth: []
-      parameters:
-        - name: examId
-          in: path
-          required: true
-          description: ID của kỳ thi cần xem (UUID)
-          schema:
-            type: string
-            format: uuid
-            example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
-      responses:
-        '200':
-          description: Lấy chi tiết bài kiểm tra thành công
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TeacherExamDetailResponse'
-        '401':
-          description: Chưa đăng nhập hoặc Token hết hạn
-        '403':
-          description: Không có quyền xem bài kiểm tra này
-        '404':
-          description: Không tìm thấy kỳ thi
-
   /api/v1/teacher/exams/{examId}/submissions:
     get:
       tags:
@@ -413,37 +382,6 @@ paths:
           description: Không có quyền xem danh sách bài nộp của kỳ thi này
         '404':
           description: Không tìm thấy kỳ thi (Exam not found)
-
-  /api/v1/teacher/submissions/{historyId}:
-    get:
-      tags:
-        - Teacher - Exam
-      summary: Giáo viên xem chi tiết 1 bài kiểm tra sinh viên nộp và kèm bản báo cáo AI
-      description: Xem thông tin sinh viên, nội dung đề bài, toàn văn bài làm tự luận của sinh viên cùng toàn bộ báo cáo phân tích AI Stylometry (độ bất ngờ perplexity, biến thiên burstiness, từ vựng, ngữ pháp, lỗi câu).
-      security:
-        - BearerAuth: []
-      parameters:
-        - name: historyId
-          in: path
-          required: true
-          description: ID bản ghi lịch sử nộp bài (UUID)
-          schema:
-            type: string
-            format: uuid
-            example: "9a2f76c5-4d22-4217-a068-07d0f171e54a"
-      responses:
-        '200':
-          description: Lấy chi tiết bài nộp và báo cáo AI thành công
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TeacherSubmissionDetailResponse'
-        '401':
-          description: Chưa đăng nhập hoặc Token hết hạn
-        '403':
-          description: Không có quyền truy cập bài nộp này
-        '404':
-          description: Không tìm thấy bài làm
 
   /api/v1/teacher/submissions/{historyId}/grade:
     post:
@@ -1746,62 +1684,6 @@ components:
           example: "Cập nhật trạng thái thành công"
           description: Thông báo kết quả
 
-    # 16. Chi tiết bài kiểm tra theo ID kỳ thi (Dành cho Giáo viên)
-    TeacherExamDetailResponse:
-      type: object
-      properties:
-        examId:
-          type: string
-          format: uuid
-          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
-        title:
-          type: string
-          example: "Kiểm tra giữa kỳ - Lớp CS201"
-        subjectId:
-          type: string
-          format: uuid
-          example: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-        subjectCode:
-          type: string
-          example: "CS201"
-        subjectName:
-          type: string
-          example: "Cấu Trúc Dữ Liệu & Giải Thuật Ứng Dụng"
-        type:
-          type: string
-          example: "Tự luận viết học thuật"
-        startAt:
-          type: string
-          format: date-time
-          example: "2024-10-18T09:00:00"
-        endAt:
-          type: string
-          format: date-time
-          example: "2024-10-18T10:30:00"
-        passcode:
-          type: string
-          example: "ENG882"
-        status:
-          type: string
-          example: "OPEN"
-        question:
-          type: object
-          properties:
-            questionId:
-              type: string
-              format: uuid
-              example: "d3b07384-d113-4f44-96f7-bca888d3a111"
-            content:
-              type: string
-              example: "Phân tích độ phức tạp thuật toán QuickSort trong trường hợp tốt nhất, trung bình và xấu nhất. Hãy đề xuất giải pháp chọn phần tử chốt (pivot) để tránh trường hợp xấu nhất."
-        totalSubmissions:
-          type: integer
-          example: 45
-        createdAt:
-          type: string
-          format: date-time
-          example: "2024-10-15T08:30:00"
-
     # 16.1. Danh sách bài kiểm tra của sinh viên trong lớp theo kỳ thi (Dành cho Giáo viên)
     ReceiveExamOfStudentResponse:
       type: object
@@ -1918,130 +1800,6 @@ components:
         message:
           type: string
           example: "Mã phòng thi hợp lệ. Chúc bạn làm bài tốt!"
-
-    # 19. Chi tiết bài làm sinh viên và báo cáo AI (Dành cho Giảng viên chấm)
-    TeacherSubmissionDetailResponse:
-      type: object
-      properties:
-        historyId:
-          type: string
-          format: uuid
-          example: "9a2f76c5-4d22-4217-a068-07d0f171e54a"
-          description: ID bản ghi làm bài
-        exam:
-          type: object
-          properties:
-            examId:
-              type: string
-              format: uuid
-              example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
-            title:
-              type: string
-              example: "Kiểm tra giữa kỳ - Lớp CS201"
-            subjectCode:
-              type: string
-              example: "CS201"
-            subjectName:
-              type: string
-              example: "Cấu Trúc Dữ Liệu & Giải Thuật Ứng Dụng"
-            submissionAt:
-              type: string
-              format: date-time
-              example: "2024-10-18T10:15:30"
-        student:
-          type: object
-          properties:
-            studentId:
-              type: string
-              format: uuid
-              example: "b18f0cb6-4c75-4b36-a365-51f7bb9ca254"
-            studentCode:
-              type: string
-              example: "SV2026001"
-            fullName:
-              type: string
-              example: "Nguyễn Quang Hải"
-            email:
-              type: string
-              example: "hai.nq@example.com"
-        question:
-          type: object
-          properties:
-            questionId:
-              type: string
-              format: uuid
-              example: "d3b07384-d113-4f44-96f7-bca888d3a111"
-            content:
-              type: string
-              example: "Phân tích độ phức tạp thuật toán QuickSort trong trường hợp tốt nhất, trung bình và xấu nhất. Hãy đề xuất giải pháp chọn phần tử chốt (pivot) để tránh trường hợp xấu nhất."
-        studentAnswer:
-          type: object
-          properties:
-            answerId:
-              type: string
-              format: uuid
-              example: "9a2f76c5-4d22-4217-a068-07d0f171e54a"
-            content:
-              type: string
-              example: "Bài làm: Độ phức tạp của QuickSort trong trường hợp tốt nhất và trung bình là O(n log n)..."
-            wordCount:
-              type: integer
-              example: 450
-        aiReport:
-          type: object
-          properties:
-            reportId:
-              type: string
-              format: uuid
-              example: "fa4b611e-8e36-4d1b-80df-5e4a8f9c1122"
-            statusFlag:
-              type: string
-              example: "HUMAN_WRITTEN"
-              description: Cờ kết luận (HUMAN_WRITTEN, SUSPICIOUS, AI_GENERATED)
-            perplexity:
-              type: string
-              example: "68.4"
-              description: Độ đo tính bất ngờ của từ ngữ trong văn bản
-            burstiness:
-              type: string
-              example: "0.42"
-              description: Độ biến thiên nhịp điệu câu văn
-            stylometryDetails:
-              type: object
-              properties:
-                vocabulary:
-                  type: string
-                  example: "{\"score\": 4.8, \"uniqueWords\": 180}"
-                grammar:
-                  type: string
-                  example: "{\"score\": 4.5, \"complexSentences\": 12}"
-                mistake:
-                  type: string
-                  example: "{\"spellingErrors\": 0, \"typos\": 1}"
-                express:
-                  type: string
-                  example: "{\"academicTone\": true, \"naturalFlow\": 0.92}"
-        grading:
-          type: object
-          properties:
-            score:
-              type: number
-              format: float
-              example: 9.0
-            feedback:
-              type: string
-              example: "Lập luận chặt chẽ, hiểu rõ nguyên lý phân vùng của QuickSort."
-            statusGrading:
-              type: string
-              example: "GRADED"
-              description: Trạng thái chấm (PENDING, GRADED)
-            gradeAt:
-              type: string
-              format: date-time
-              example: "2024-10-19T14:30:00"
-            gradedByLecturer:
-              type: string
-              example: "TS. Lê Quang Mai"
 
     # 20. Giảng viên gửi điểm và nhận xét
     GradeSubmissionRequest:

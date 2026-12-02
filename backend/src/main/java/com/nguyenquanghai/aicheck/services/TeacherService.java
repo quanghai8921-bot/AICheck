@@ -21,6 +21,7 @@ import com.nguyenquanghai.aicheck.dto.request.teacher.UpdateStatusExamRequest;
 import com.nguyenquanghai.aicheck.dto.response.admin.AdminClassSchoolResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.ListBankQuestionResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.CreateExamResponse;
+import com.nguyenquanghai.aicheck.dto.response.teacher.DetailAnswerOfStudentResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.GradeSubmissionResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.HistoryCreateExamResponse;
 import com.nguyenquanghai.aicheck.dto.response.teacher.HistoryGradedExamResponse;
@@ -37,6 +38,7 @@ import com.nguyenquanghai.aicheck.repository.BankQuestionRepository;
 import com.nguyenquanghai.aicheck.repository.ClassSchoolRepository;
 import com.nguyenquanghai.aicheck.repository.ExamRepository;
 import com.nguyenquanghai.aicheck.repository.HistoryRepository;
+import com.nguyenquanghai.aicheck.repository.StudentAnswerRepository;
 import com.nguyenquanghai.aicheck.repository.TeacherRepository;
 
 import jakarta.persistence.EntityNotFoundException;
@@ -51,6 +53,7 @@ public class TeacherService {
     private final ExamRepository examRepository;
     private final ClassSchoolRepository classSchoolRepository;
     private final HistoryRepository historyRepository;
+    private final StudentAnswerRepository studentAnswerRepository;
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -275,6 +278,25 @@ public class TeacherService {
     public List<HistoryGradedExamResponse> getHistoryGradedExam(UUID examId) {
         UUID currentTeacherId = SecurityUtils.getCurrentUserId();
         return historyRepository.findExamGradedByTeacher(currentTeacherId, examId);
+    }
+
+    @Transactional(readOnly = true)
+    public DetailAnswerOfStudentResponse getSubmissionAIReport(UUID historyId) {
+        UUID currentTeacherId = SecurityUtils.getCurrentUserId();
+
+        History history = historyRepository.findById(historyId)
+                .orElseThrow(() -> new EntityNotFoundException("Submission not found"));
+
+        if (!history.getExam().getTeacher().getTeacherId().equals(currentTeacherId)) {
+            throw new AccessDeniedException("You do not have permission to view this submission's AI report");
+        }
+
+        List<DetailAnswerOfStudentResponse> results = studentAnswerRepository.TeacherViewAnswerOfStudent(historyId);
+        if (results == null || results.isEmpty()) {
+            throw new EntityNotFoundException("Student answer not found for this submission");
+        }
+
+        return results.get(0);
     }
 
 }

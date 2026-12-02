@@ -28,12 +28,20 @@ services:
   ollama:
     image: ollama/ollama:latest
     container_name: aicheck_ollama
+    environment:
+      - OLLAMA_NUM_PARALLEL=1        # Chỉ cấp 1 slot KV cache (tránh nhân đôi/nhân tư VRAM)
+      - OLLAMA_MAX_LOADED_MODELS=1   # Chỉ giữ tối đa 1 model trong VRAM/RAM
+      - OLLAMA_FLASH_ATTENTION=1     # Bật Flash Attention giảm VRAM KV cache & tăng tốc
+      - OLLAMA_KV_CACHE_TYPE=q8_0    # Lượng tử hóa KV cache xuống 8-bit (~giảm 50% VRAM context)
+      - OLLAMA_KEEP_ALIVE=5m         # Tự giải phóng VRAM/RAM sau 5 phút không có bài nộp
     ports:
       - "11434:11434"
     volumes:
       - ollama_data:/root/.ollama
     deploy:
       resources:
+        limits:
+          memory: 6G
         reservations:
           devices:
             - driver: nvidia

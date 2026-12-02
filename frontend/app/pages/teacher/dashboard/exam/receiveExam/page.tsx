@@ -4,12 +4,14 @@ import React, { Suspense, useCallback, useEffect, useMemo, useState } from "reac
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  DetailAnswerOfStudentResponse,
   HistoryCreateExamResponse,
   HistoryGradedExamResponse,
   ReceiveExamOfStudentResponse,
   getHistoryCreateExam,
   getHistoryGradedExam,
   getStudentSubmissions,
+  getSubmissionAIReport,
   gradeSubmission,
 } from "@/app/services/teacherService";
 
@@ -19,6 +21,43 @@ interface GradeDraft {
   score: string;
   feedback: string;
 }
+
+interface ParsedStylometryItem {
+  comment: string;
+  evidence: string[];
+}
+
+const parseStylometryField = (raw?: string | null): ParsedStylometryItem => {
+  if (!raw || !raw.trim()) {
+    return { comment: "Chưa có dữ liệu phân tích.", evidence: [] };
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (typeof parsed === "string") {
+      return { comment: parsed, evidence: [] };
+    }
+    if (parsed && typeof parsed === "object") {
+      const evidence: string[] = Array.isArray(parsed.evidence)
+        ? parsed.evidence.map((e: unknown) => String(e).trim()).filter(Boolean)
+        : typeof parsed.evidence === "string" && parsed.evidence.trim()
+        ? [parsed.evidence.trim()]
+        : [];
+      if (typeof parsed.comment === "string" && parsed.comment.trim()) {
+        return { comment: parsed.comment.trim(), evidence };
+      }
+      const fallbackParts = Object.entries(parsed)
+        .filter(([k, v]) => k !== "evidence" && v !== null && v !== undefined && String(v).trim() !== "")
+        .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`);
+      return {
+        comment: fallbackParts.length > 0 ? fallbackParts.join(" • ") : "Chưa có nhận xét chi tiết.",
+        evidence,
+      };
+    }
+  } catch {
+    return { comment: raw, evidence: [] };
+  }
+  return { comment: raw, evidence: [] };
+};
 
 const formatDateTime = (value?: string | null) => {
   if (!value) return "---";
@@ -63,6 +102,36 @@ function ReceiveExamContent() {
   const [drafts, setDrafts] = useState<Record<string, GradeDraft>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
+
+  // Detail AI Report & Stylometry modal state
+  const [detailTarget, setDetailTarget] = useState<ReceiveExamOfStudentResponse | null>(null);
+  const [detailData, setDetailData] = useState<DetailAnswerOfStudentResponse | null>(null);
+  const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+
+  const handleOpenDetail = async (item: ReceiveExamOfStudentResponse) => {
+    if (!item.historyId) return;
+    setDetailTarget(item);
+    setDetailData(null);
+    setDetailError(null);
+    setIsLoadingDetail(true);
+    try {
+      const data = await getSubmissionAIReport(item.historyId);
+      setDetailData(data);
+    } catch (err: unknown) {
+      setDetailError(
+        err instanceof Error ? err.message : "Không thể tải chi tiết báo cáo AI và Stylometry."
+      );
+    } finally {
+      setIsLoadingDetail(false);
+    }
+  };
+
+  const handleCloseDetail = () => {
+    setDetailTarget(null);
+    setDetailData(null);
+    setDetailError(null);
+  };
 
   useEffect(() => {
     if (!toast) return;
@@ -872,11 +941,29 @@ function ReceiveExamContent() {
                           </p>
                         </div>
 
-                        {item.gradeAt && (
-                          <div className="mt-4 pt-2 border-t border-slate-200/60 flex items-center justify-end text-[11px] text-slate-500">
-                            <span>Chấm lúc: {formatDateTime(item.gradeAt)}</span>
-                          </div>
-                        )}
+                        <div className="mt-4 pt-3 border-t border-slate-200/60 flex items-center justify-between gap-2">
+                          {isSubmitted && item.historyId ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenDetail(item)}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                isHighRisk
+                                  ? "bg-red-600 text-white hover:bg-red-700"
+                                  : "bg-white text-blue-900 border border-blue-200 hover:bg-blue-50"
+                              }`}
+                            >
+                              <span className="material-symbols-outlined text-[16px]">visibility</span>
+                              <span>Xem bài làm &amp; Chi tiết AI</span>
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">Chưa có bài làm</span>
+                          )}
+                          {item.gradeAt && (
+                            <span className="text-[11px] text-slate-500">
+                              Chấm lúc: {formatDateTime(item.gradeAt)}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       {/* Right: Grading & Feedback */}
@@ -992,6 +1079,268 @@ function ReceiveExamContent() {
           </div>
         </main>
       </div>
+
+      {/* Detail AI Report & Stylometry Modal */}
+      {detailTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4"
+          onClick={handleCloseDetail}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 bg-slate-50">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-900 flex items-center justify-center font-bold text-sm flex-shrink-0">
+                  {getInitials(detailTarget.fullName)}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-bold text-slate-900 truncate">
+                      {detailTarget.fullName}
+                    </h2>
+                    <span className="text-xs px-2 py-0.5 rounded bg-slate-200/80 text-slate-700 font-mono font-semibold">
+                      {detailTarget.studentCode}
+                    </span>
+                    {(() => {
+                      const badge = renderAiBadge(
+                        detailData?.statusFlag ?? detailTarget.statusFlag,
+                        detailData?.reportId ?? detailTarget.reportId,
+                        true
+                      );
+                      return (
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 ${badge.badgeClass}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${badge.dotClass}`}></span>
+                          {badge.label}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Chi tiết bài làm sinh viên, Báo cáo AI (ReportAI) &amp; Đặc trưng văn phong (Stylometry)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseDetail}
+                className="p-2 rounded-xl text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 transition-colors cursor-pointer"
+                title="Đóng"
+              >
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 overflow-y-auto space-y-6 flex-1">
+              {isLoadingDetail && (
+                <div className="space-y-4 animate-pulse">
+                  <div className="h-28 bg-slate-100 rounded-xl"></div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="h-24 bg-slate-100 rounded-xl"></div>
+                    <div className="h-24 bg-slate-100 rounded-xl"></div>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="h-28 bg-slate-100 rounded-xl"></div>
+                    <div className="h-28 bg-slate-100 rounded-xl"></div>
+                  </div>
+                </div>
+              )}
+
+              {!isLoadingDetail && detailError && (
+                <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className="material-symbols-outlined text-red-600">error</span>
+                    <span>{detailError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenDetail(detailTarget)}
+                    className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 cursor-pointer"
+                  >
+                    Thử lại
+                  </button>
+                </div>
+              )}
+
+              {!isLoadingDetail && !detailError && detailData && (
+                <>
+                  {/* 1. Student Answer Content */}
+                  <section>
+                    <div className="flex items-center justify-between mb-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[16px] text-blue-900">
+                          article
+                        </span>
+                        <span>Nội dung bài làm sinh viên</span>
+                      </h3>
+                      <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-900">
+                        {detailData.wordCount ?? 0} từ
+                      </span>
+                    </div>
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 leading-relaxed whitespace-pre-wrap max-h-56 overflow-y-auto">
+                      {detailData.content?.trim() || "Bài làm không có nội dung."}
+                    </div>
+                  </section>
+
+                  {/* 2. ReportAI (Perplexity & Burstiness) */}
+                  <section>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 mb-2">
+                      <span className="material-symbols-outlined text-[16px] text-blue-900">
+                        smart_toy
+                      </span>
+                      <span>Báo cáo AI (ReportAI)</span>
+                    </h3>
+
+                    {!detailData.reportId ? (
+                      <div className="p-4 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs flex items-center gap-2">
+                        <span className="material-symbols-outlined text-sky-600 animate-spin text-[18px]">
+                          progress_activity
+                        </span>
+                        <span>
+                          Bài làm đang được AI Worker phân tích. Vui lòng thử tải lại sau ít giây.
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-2xs">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5">
+                            <span className="material-symbols-outlined text-[16px] text-indigo-600">
+                              psychology
+                            </span>
+                            <span>Perplexity (Độ khó đoán từ ngữ)</span>
+                          </div>
+                          <p className="text-xs text-slate-700 leading-relaxed">
+                            {detailData.perplexity || "Chưa có nhận xét."}
+                          </p>
+                        </div>
+
+                        <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-2xs">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5">
+                            <span className="material-symbols-outlined text-[16px] text-indigo-600">
+                              graphic_eq
+                            </span>
+                            <span>Burstiness (Độ biến thiên nhịp điệu câu)</span>
+                          </div>
+                          <p className="text-xs text-slate-700 leading-relaxed">
+                            {detailData.burstiness || "Chưa có nhận xét."}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </section>
+
+                  {/* 3. Stylometry Breakdown */}
+                  {detailData.stylometryId && (
+                    <section>
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 mb-2">
+                        <span className="material-symbols-outlined text-[16px] text-blue-900">
+                          fingerprint
+                        </span>
+                        <span>Phân tích văn phong (Stylometry)</span>
+                      </h3>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {[
+                          {
+                            key: "vocabulary",
+                            title: "Vốn từ (Vocabulary)",
+                            icon: "menu_book",
+                            raw: detailData.vocabulary,
+                          },
+                          {
+                            key: "grammar",
+                            title: "Ngữ pháp (Grammar)",
+                            icon: "spellcheck",
+                            raw: detailData.grammar,
+                          },
+                          {
+                            key: "mistake",
+                            title: "Lỗi đặc trưng (Mistake)",
+                            icon: "rule",
+                            raw: detailData.mistake,
+                          },
+                          {
+                            key: "express",
+                            title: "Phong cách diễn đạt (Express)",
+                            icon: "edit_note",
+                            raw: detailData.express,
+                          },
+                        ].map((section) => {
+                          const parsed = parseStylometryField(section.raw);
+                          return (
+                            <div
+                              key={section.key}
+                              className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col gap-2"
+                            >
+                              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                                <span className="material-symbols-outlined text-[16px] text-blue-900">
+                                  {section.icon}
+                                </span>
+                                <span>{section.title}</span>
+                              </div>
+                              <p className="text-xs text-slate-700 leading-relaxed">
+                                {parsed.comment}
+                              </p>
+                              {parsed.evidence.length > 0 && (
+                                <div className="pt-2 border-t border-slate-200/70">
+                                  <span className="text-[11px] font-semibold text-slate-500 block mb-1">
+                                    Dẫn chứng trong bài:
+                                  </span>
+                                  <ul className="space-y-1">
+                                    {parsed.evidence.map((ev, idx) => (
+                                      <li
+                                        key={idx}
+                                        className="text-[11px] text-slate-600 bg-white px-2.5 py-1 rounded-lg border border-slate-200 italic"
+                                      >
+                                        &ldquo;{ev}&rdquo;
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => detailTarget && handleOpenDetail(detailTarget)}
+                disabled={isLoadingDetail}
+                className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <span
+                  className={`material-symbols-outlined text-[16px] ${
+                    isLoadingDetail ? "animate-spin" : ""
+                  }`}
+                >
+                  refresh
+                </span>
+                <span>Tải lại</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCloseDetail}
+                className="px-4 py-2 rounded-xl bg-blue-900 text-white hover:bg-blue-950 text-xs font-bold cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Floating Toast */}
       {toast && (
